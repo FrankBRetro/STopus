@@ -1,0 +1,250 @@
+ST-Opus 1.0
+===========
+A Directory Opus 4 style dual-lister file manager for GEM.
+Runs on TOS 1.x - 4.x, and plays nicely under MultiTOS / MiNT with
+N.AES or XaAES, and MagiC.
+
+
+INSTALLING
+----------
+Copy STOPUS.PRG (and this file) into a folder of its own, e.g. C:\STOPUS.
+Settings are kept in STOPUS.INF in the same folder (created the first time
+you choose Prefs > Save config).  All file names are 8.3.
+
+Works in any resolution 640 pixels wide or more.  ST low resolution works
+for browsing, but the button editor needs 640 pixels (edit STOPUS.INF
+by hand there).
+
+
+THE SCREEN
+----------
+  +------------------------------- message line --------------------------+
+  | left lister title          (free) | ^ ^ | right lister title   (free)  |
+  | file list                         | | | | file list                    |
+  |                                   | v v |                              |
+  | < horizontal scroller           > | B R | < horizontal scroller      > |
+  | < path                          > | S A | < path                     > |
+  | A: | button | button | button | button | button | button | button      |
+  | .. |  ...  (6 rows x 7 columns)                                        |
+  | ST:...K  TT:...K  TOTAL:...K  date time                    ? E F C I Q |
+  +-----------------------------------------------------------------------+
+
+The lister with the RED title is the SOURCE; the other is the DESTINATION.
+Click in a lister (or its title, or press Tab) to make it the source.
+Buttons always act on the selected entries of the source lister and use
+the other lister as the destination.
+
+Colours: in 256 or more colours the exact Directory Opus palette is used
+(on free pens 16-21, so other programs are not disturbed).  In 16 colours
+the nearest standard GEM colours are used; tick "Exact Opus palette" in
+Prefs > Options to load the real palette while ST-Opus is the top window.
+In 4 colours (ST medium) ST-Opus uses the AmigaOS 2.04 Workbench palette
+(grey, black, white, blue) while one of its windows is on top, the way
+Directory Opus looks on a 4 colour Amiga screen.  The standard ST colours
+are put back as soon as another program is topped, and on exit.
+On 2 colour screens (ST high) everything is drawn in black and white:
+directories in bold, selections inverted.
+
+
+MOUSE
+-----
+Lister    click            select / deselect an entry
+          click and drag   select (or deselect) a run of entries
+          double-click     dir: open it; program: run it; other: Read it
+          right-click dir  open that directory in the OTHER lister
+Title     double-click     re-read the directory
+Path      click            type a new path, Return to go, Esc to cancel
+          < and >          back / forward through this lister's history
+Scrollers arrows, page by clicking the trough, or drag the bar
+B         directory buffers: recently visited directories
+R         reselect the entries selected before the last operation
+S         select entries by wildcard (e.g. *.PRG)
+A         execute a command line (codes below are allowed)
+Drive     left: read into source, right: read into destination
+Buttons   left mouse runs the button's left function; right mouse runs
+          its right function.  Buttons with a right function show a
+          small "dog-ear" in the top right corner.
+?         help: next button you click shows what it does
+E         shows the last error
+F         filter: toggle; right-click (or first use) sets the pattern
+C         configure: enter button-edit mode (same as Prefs > Edit buttons)
+I         iconify (AES 4.1 and later)
+Q         quit
+
+
+KEYBOARD
+--------
+Tab            swap source and destination
+Up / Down      scroll source (with Shift: page)
+Left / Right   scroll source sideways
+Clr/Home       top (Shift: bottom)
+Backspace      parent directory          \        root
+Esc            re-read source (or leave edit/help mode)
+Undo           deselect all              Help     help mode
+^A all  ^N none  ^R rescan  ^E edit buttons  ^O output  ^P options
+^X execute  ^S save config  ^Q quit
+In text windows: arrows, Shift+arrows / space to page, Clr/Home, Esc
+or ^W to close.
+
+
+EDITING BUTTONS  (Prefs > Edit buttons...  or the C gadget)
+---------------
+The bank turns orange-edged.  Click any button to edit it, or a drive
+button to change its label and path.  Esc or right-click to finish.
+
+  Label        text on the button
+  Text / Back  colours - click to cycle through the 8 Opus colours
+  Left mouse button / Right mouse button - each has:
+    Type     None      - does nothing
+             Internal  - a built-in command (use "Pick" to choose one)
+             Program   - a TOS/TTP/PRG program, found on the PATH,
+                         in the ST-Opus folder, or given as a full path
+             GEM app   - a GEM program (launched via the AES under
+                         MultiTOS, so it runs alongside ST-Opus)
+             Shell     - runs the line with your shell:  SHELL -c "line"
+                         (use this for pipes, redirection, wildcards)
+    Command  internal command name, or program plus arguments
+    Output   Default - use the Prefs > Output setting
+             None    - discard output
+             Window  - show it in the Output window
+             File    - write it to the output file (Prefs > Output)
+             Console - let the program use the screen (TOS window
+                       under MultiTOS)
+    Flags    Each file  - run once for each selected entry
+             Rescan src - re-read the source lister afterwards
+             Rescan dst - re-read the destination lister afterwards
+             CD source  - run with the source directory as current dir
+             Wait key   - console programs: wait for a key at the end
+  Clear    empties the button
+
+Command codes:
+  {f}  first selected entry, full path    {F}  all selected, full paths
+  {o}  first selected entry, name only    {O}  all selected, names only
+  {s}  source directory                   {d}  destination directory
+  {r}  ask for some text when the button is clicked
+  A word that is exactly {F} or {O} becomes one argument per entry.
+  Entries used by a command are deselected afterwards.
+
+Examples:
+  Program  unzip -o {f} -d {d}          (Each file, Rescan dst, Window)
+  Program  C:\TOOLS\LHARC.TTP x {f} {d}
+  GEM app  C:\APPS\EVEREST.PRG {f}
+  Shell    ls -l {s} | grep {r}
+  Internal Select *.PRG                  (internal commands may take an
+                                          argument: Select, Hunt, Search,
+                                          Execute)
+
+Long command lines are passed with the Atari ARGV convention, so they
+are not limited to 125 characters.
+
+
+INTERNAL COMMANDS
+-----------------
+All Toggle None            select all / invert / deselect
+Parent Root                directory navigation
+Copy CopyAs                copy to destination (As: ask for each name)
+Move MoveAs                move to destination
+Rename Clone               rename / duplicate in the source directory
+Delete                     delete (directories with their contents)
+Makedir                    new directory in the source
+GetSizes ClearSizes        show / clear directory sizes
+CheckFit                   will the selection fit on the destination?
+Hunt                       find files by wildcard below the source dir
+Search                     find text in selected files (or all here)
+Run RunArgs                run the selected program (RunArgs asks for
+                           parameters; TTP/GTP always ask)
+Read HexRead               text / hex viewer windows (up to 3)
+Info                       name, size, date and attributes
+Datestamp                  set date/time to now
+Protect Hidden             toggle the read-only / hidden attribute
+Print PrintDir             print files; list the directory in the
+                           Output window
+Select Reselect Rescan     wildcard select / reselect / re-read
+Swap SrcToDst              swap listers / show source in destination
+Buffers Execute            recent dirs / run a command line
+Help Configure Quit
+
+Copy, Move, Delete, Hunt, Search and GetSizes stop when you press Esc.
+
+
+DEFAULT BANK
+------------
+The default buttons follow the Opus 4 layout and colours.  Amiga-only
+functions are replaced by Atari equivalents:
+  Comment -> Info, Assign -> Clone, Icon Info -> Hidden,
+  Encrypt -> PrintDir.
+Show, Play and Edit are GEM-app buttons with no program set: set them to
+your picture viewer, player and editor.  Arc Ext runs "unzip".
+
+
+PREFS MENU
+----------
+Edit buttons   button edit mode (see above)
+Output         default output (None / Window / File / Console), the
+               output file, append or overwrite, and whether the Output
+               window is cleared for each command
+Options        hidden files, confirmations, exact palette, small 8x8 font
+               in high resolutions, shell, start directories, file filter
+Load config / Save config   STOPUS.INF in the ST-Opus folder
+
+
+MULTITASKING
+------------
+* All drawing uses the AES rectangle list inside wind_update(), menus,
+  dialogs and windows are standard GEM, and AP_TERM, iconify (WM_ICONIFY,
+  WM_ALLICONIFY), WM_BOTTOMED, WM_ONTOP / WM_UNTOPPED are handled.
+* The palette is only changed in 256 colours (free pens) or, if you ask,
+  in 16 colours while ST-Opus is on top; it is restored when another
+  window is topped and on exit.
+* Under MiNT, programs with Window/File/None output run in the background
+  (Pexec mode 100).  Their output is collected into the Output window
+  while you carry on.  Up to 4 at once.  stdin is /dev/null.
+* GEM and Console programs are launched with shel_write() when the AES
+  multitasks.
+* On single-tasking TOS, programs run one at a time; Console programs get
+  the whole screen and ST-Opus redraws afterwards.
+* Temporary output goes to $TMPDIR, $TEMP, U:\TMP or the ST-Opus folder.
+
+
+STOPUS.INF
+----------
+Plain text, one setting per line, ';' starts a comment:
+  OUTPUT defout append clearwin          (defout: 1 none 2 window 3 file 4 console)
+  OUTFILE path
+  OPTIONS hidden confdel confover exactpal smallfont filteron
+  FILTER pattern
+  SHELL path
+  START0 path / START1 path              (blank = ST-Opus folder)
+  DRIVE row label|path
+  BUTTON row col text-colour back-colour label
+  LMB row col type output flags command
+  RMB row col type output flags command
+Rows 0-5, columns 0-6.  Types: 0 none 1 internal 2 program 3 GEM app
+4 shell.  Outputs: 0 default 1 none 2 window 3 file 4 console.
+Flags (add): 1 each file 2 rescan src 4 rescan dst 8 cd source 16 wait.
+Colours: 0 grey 1 black 2 white 3 blue 4 red 5 purple 6 orange 7 dk grey.
+
+
+LIMITS
+------
+Command fields in the button editor show up to 58 characters (longer
+commands can be put in STOPUS.INF, up to 127).  Viewers load the first
+256K of a text file or 64K in hex.  The Output window keeps the last
+3000 lines.  File names are read with Fsfirst/Fsnext, so under MiNT the
+listers show the TOS-domain 8.3 names.
+
+
+LICENCE AND CREDITS
+-------------------
+ST-Opus is Copyright (c) 2026 Francis C Bullen and is released under the
+MIT licence - see LICENSE.TXT.  You may use, copy, change and pass it on
+freely, as long as the copyright notice and licence go with it.
+
+ST-Opus is built with the MiNTLib C library and GEMlib.  The MiNTLib
+licence asks that its use be acknowledged: this program uses MiNTLib code,
+which remains the work of its authors under its own licence terms.
+GEMlib is used under its own terms.
+
+ST-Opus is an independent program inspired by the look of Directory Opus 4
+for the Amiga.  It contains no Directory Opus code, and "Directory Opus" is
+a trademark of its owner.
