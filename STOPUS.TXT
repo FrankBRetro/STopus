@@ -1,4 +1,4 @@
-ST-Opus 1.0
+ST-Opus 1.1
 ===========
 A Directory Opus 4 style dual-lister file manager for GEM.
 Runs on TOS 1.x - 4.x, and plays nicely under MultiTOS / MiNT with
@@ -264,7 +264,7 @@ some files were skipped, 10 when something failed (ERROR says what) and
 folders with a \ after them.
 
 General
-  VERSION                 "ST-Opus 1.0"
+  VERSION                 "ST-Opus 1.1"
   ERROR                   what went wrong last (also LASTERROR)
   HELP                    the commands
   QUIT [FORCE]            quits; FORCE even with programs running
