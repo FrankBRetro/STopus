@@ -26,7 +26,7 @@ THE SCREEN
   | < path                          > | S A | < path                     > |
   | A: | button | button | button | button | button | button | button      |
   | .. |  ...  (6 rows x 7 columns)                                        |
-  | ST:...K  TT:...K  TOTAL:...K  date time                    ? E F C I Q |
+  | ST:...K  TT:...K  TOTAL:...K  date  time            ? E F C I Q |
   +-----------------------------------------------------------------------+
 
 The lister with the RED title is the SOURCE; the other is the DESTINATION.
@@ -40,8 +40,13 @@ the nearest standard GEM colours are used; tick "Exact Opus palette" in
 Prefs > Options to load the real palette while ST-Opus is the top window.
 In 4 colours (ST medium) ST-Opus uses the AmigaOS 2.04 Workbench palette
 (grey, black, white, blue) while one of its windows is on top, the way
-Directory Opus looks on a 4 colour Amiga screen.  The standard ST colours
-are put back as soon as another program is topped, and on exit.
+Directory Opus looks on a 4 colour Amiga screen.  The Opus colours it
+hasn't got are drawn as an even pattern of two of its colours, as
+Workbench does: red buttons are light blue (blue and white), purple ones
+dark blue (blue and black), orange light grey and dark grey grey-and-black.
+Text on them is black or white, whichever reads best.  The standard ST
+colours are put back as soon as another program is topped, and on exit.
+(16 colours and more keep the real Opus colours.)
 On 2 colour screens (ST high) everything is drawn in black and white:
 directories in bold, selections inverted.
 
@@ -68,7 +73,11 @@ Buttons   left mouse runs the button's left function; right mouse runs
 E         shows the last error
 F         filter: toggle; right-click (or first use) sets the pattern
 C         configure: enter button-edit mode (same as Prefs > Edit buttons)
-I         iconify (AES 4.1 and later)
+I         iconify (also File > Iconify).  Where the AES can iconify
+          windows (AES 4.1: N.AES, XaAES, MagiC) it does it; elsewhere,
+          as with MultiTOS's AES 4.0, ST-Opus shrinks its window to a
+          small "Opus" box at the bottom left - click it to bring
+          ST-Opus back.
 Q         quit
 
 
@@ -190,6 +199,11 @@ Load config / Save config   STOPUS.INF in the ST-Opus folder
 
 MULTITASKING
 ------------
+* The window has no size box (on AES 4.0 that adds an empty bar down the
+  right): the fuller switches between the whole screen and where the
+  window was.
+* The time (to the minute) and free memory in the status line are looked
+  at every 10 seconds, and the line is only redrawn when they changed.
 * All drawing uses the AES rectangle list inside wind_update(), menus,
   dialogs and windows are standard GEM, and AP_TERM, iconify (WM_ICONIFY,
   WM_ALLICONIFY), WM_BOTTOMED, WM_ONTOP / WM_UNTOPPED are handled.
@@ -223,6 +237,104 @@ Rows 0-5, columns 0-6.  Types: 0 none 1 internal 2 program 3 GEM app
 4 shell.  Outputs: 0 default 1 none 2 window 3 file 4 console.
 Flags (add): 1 each file 2 rescan src 4 rescan dst 8 cd source 16 wait.
 Colours: 0 grey 1 black 2 white 3 blue 4 red 5 purple 6 orange 7 dk grey.
+
+
+STREX
+-----
+ST-Opus has a STREX port, STOPUS.1, when STREX can work (MiNT/MultiTOS,
+MagiC, Geneva or XaAES, with REXXD.PRG running).  About ST-Opus shows its
+name.  Scripts drive the listers and the file commands with no dialogs or
+alerts:
+
+    /* back up the C sources */
+    address 'STOPUS.1'
+    options results
+    'PATH LEFT C:\WORK'
+    'PATH RIGHT D:\BACKUP'
+    'SELECT *.C'
+    'COPY'
+    say result 'copied'
+
+Commands work on the SOURCE lister and copy or move into the other one,
+as the buttons do.  Where a command says [lister] it may start with LEFT,
+RIGHT, SOURCE or DEST; it is SOURCE if left out.  Names with spaces go in
+quotes.  RC is 0 when all went well, 5 when there was nothing to do or
+some files were skipped, 10 when something failed (ERROR says what) and
+20 for an unknown command.  Lists come back one entry per line ('0a'x),
+folders with a \ after them.
+
+General
+  VERSION                 "ST-Opus 1.0"
+  ERROR                   what went wrong last (also LASTERROR)
+  HELP                    the commands
+  QUIT [FORCE]            quits; FORCE even with programs running
+  TOFRONT                 tops the window (and un-iconifies it)
+  ICONIFY, UNICONIFY
+  MESSAGE text            shows text on the message line
+
+Listers
+  SOURCE [LEFT|RIGHT]     makes one the source; RESULT is LEFT or RIGHT
+  PATH [lister] [path]    reads a folder into it; RESULT is its path
+  PARENT [lister], ROOT [lister]
+  RESCAN [lister|BOTH]
+  SWAP                    swaps the two listers
+  FREE [lister]           free space on its drive, in K
+
+What is in them
+  FILES [lister] [pattern]     the files
+  DIRS [lister] [pattern]      the folders
+  ENTRIES [lister] [pattern]   both, folders first
+  SELECTED [lister]            what is selected
+  INFO [lister] name           size date time attributes FILE|DIR:
+                               1094 2026-12-22 14:19:30 r--a FILE
+
+Selecting (RESULT: how many changed, or how many are selected)
+  SELECT [lister] pattern, DESELECT [lister] pattern
+  ALL [lister], NONE [lister], TOGGLE [lister]
+
+File commands (on what is selected in the source; RESULT: how many)
+  COPY, MOVE              into the destination lister's folder
+  DELETE                  no confirmation from a script
+  OVERWRITE [ON|OFF]      whether COPY, MOVE and CLONE replace files
+                          that are there already; OFF (they are skipped,
+                          RC 5) until a script says ON
+  MAKEDIR name            in the source folder
+  RENAME old new, CLONE old new    in the source folder
+  DATESTAMP               sets the date and time to now
+  PROTECT [ON|OFF|TOGGLE], HIDE [ON|OFF|TOGGLE]    read-only, hidden
+  PRINT
+
+Sizes and finding
+  GETSIZES [lister]       sizes the selected folders (all, if none are
+                          selected); RESULT is the total in bytes
+  CHECKFIT                RESULT: bytes needed, K free, FITS or NOFIT
+  HUNT pattern            files and folders below the source folder;
+                          RESULT is their full names
+  SEARCH text             lines with the text in the selected files
+                          (all files in the source folder, if none are
+                          selected): file:line: text
+
+Viewing and running
+  READ file, HEXREAD file      opens a viewer window (a name on its own
+                               is in the source folder)
+  EXECUTE command line    runs a program, with {f} {F} {o} {O} {s} {d} {r}
+                          as on the buttons, and waits for it: RC is its
+                          exit code and RESULT what it printed (up to 32K)
+  SHELL command line      the same through your shell (Prefs > Options)
+  BUTTON row column [RIGHT]    presses a button (rows 1-6, columns 1-7)
+
+Settings
+  OUTPUT [NONE|WINDOW|FILE|CONSOLE]    where button output goes
+  FILTER [pattern|OFF]
+  LOADCONFIG [file], SAVECONFIG [file]   STOPUS.INF if no file is given
+
+Two scripts come in the STREX folder (change the path to STOPUS.PRG at
+the top of each; they start ST-Opus if it isn't running):
+  RX BACKUP C:\WORK D:\BACKUP *.C [NEW]
+      copies what matches into the backup folder, if it fits; NEW
+      replaces files that are there already
+  RX UNZIPALL C:\DOWNLOAD D:\UNPACKED [unzip]
+      unpacks each .ZIP into a folder of its own, showing UNZIP's output
 
 
 LIMITS

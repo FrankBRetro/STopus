@@ -468,7 +468,11 @@ void dlg_options(void)
 
 void dlg_about(void)
 {
-    form_alert(1, "[1][ST-Opus " VERSION "|A Directory Opus 4 style|file manager for GEM,|TOS and MultiTOS.][ OK ]");
+    char a[200];
+    const char *p = port_name();
+    sprintf(a, "[1][ST-Opus " VERSION "|A Directory Opus 4 style|file manager for GEM,|TOS and MultiTOS.|%s%s][ OK ]",
+            *p ? "STREX port: " : "", *p ? p : "Francis C Bullen 2026");
+    form_alert(1, a);
 }
 
 /* ------------------------------------------------------------ menu */
@@ -502,7 +506,8 @@ static const MITEM m_desk[] = {
     { "1", 0 }, { "2", 0 }, { "3", 0 }, { "4", 0 }, { "5", 0 }, { "6", 0 }, { NULL, 0 } };
 static const MITEM m_file[] = {
     { "  Rescan both     ^R ", MI_RESCAN }, { "  Swap listers        ", MI_SWAP },
-    { "  Execute...      ^X ", MI_EXEC }, { "---------------------", -1 },
+    { "  Execute...      ^X ", MI_EXEC }, { "  Iconify             ", MI_ICONIFY },
+    { "---------------------", -1 },
     { "  Quit            ^Q ", MI_QUIT }, { NULL, 0 } };
 static const MITEM m_prefs[] = {
     { "  Edit buttons...  ^E ", MI_EDIT }, { "  Output...        ^O ", MI_OUTPUT },

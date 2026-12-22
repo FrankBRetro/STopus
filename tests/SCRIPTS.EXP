@@ -1,0 +1,15 @@
+1 done, 1 skipped: they were there already (OVERWRITE is OFF)
+rc 5
+2 of 2 copied to C:\BAK
+rc 0
+Nothing in C:\SRC matches *.XYZ
+rc 5
+GAMES.ZIP -> C:\OUT\GAMES
+    inflating: NOTE.TXT
+TOOLS.ZIP -> C:\OUT\TOOLS
+    inflating: NOTE.TXT
+2 unpacked, 0 failed
+rc 0
+hello
+zip 1
+zip 2

@@ -14,6 +14,7 @@
 #include <osbind.h>
 #include <mintbind.h>
 #include <mint/cookie.h>
+#include "rexxst.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -164,6 +165,8 @@ void set_err(const char *fmt, ...);
 int  esc_pressed(void);
 void busy(int on);
 void toggle_edit(void);
+void iconify(void);
+void uniconify(void);
 void request_quit(void);
 
 /* DRAW.C */
@@ -178,6 +181,7 @@ void inval_lister(int i);
 void inval_all(void);
 void inval_bank(void);
 void inval_status(void);
+int  status_changed(void);
 void draw_pressed(const GRECT *r, int on);
 int  pen(int c);
 int  text_on(int fg, int bg);
@@ -233,6 +237,14 @@ void fop_search(const char *arg);
 void fop_info(void);
 void fop_datestamp(void);
 void fop_attr(int bit);
+void fop_attr_set(int bit, int mode);
+long fop_makedir_named(const char *nm);
+long fop_rename_named(const char *old, const char *nm);
+long fop_clone_named(const char *old, const char *nm);
+const char *dos_err(long e);
+extern int script_mode, script_over;
+extern int fop_ok, fop_bad, fop_skip;
+extern void (*fop_sink)(const char *line);
 void fop_print(void);
 void fop_printdir(void);
 void fop_read(int hex);
@@ -243,6 +255,13 @@ void view_file(const char *path, int hex);
 /* RUN.C */
 void run_func(const FUNC *f, int rmb);
 void run_cmdline(const char *line, int out);
+void run_line(const char *line, int type, int out);
+enum { RUN_NONE, RUN_FAILED, RUN_STARTED, RUN_WAITING, RUN_DONE };
+extern void *run_ticket;
+extern int   run_state;
+extern long  run_rc;
+extern char *run_out;
+extern long  run_outlen;
 void run_file(const char *path, int askargs);
 void jobs_poll(void);
 int  jobs_running(void);
@@ -274,8 +293,17 @@ void dlg_about(void);
 OBJECT *build_menu(void);
 enum { MT_DESK = 3, MT_FILE, MT_PREFS };
 enum { MI_ABOUT = 1, MI_RESCAN, MI_SWAP, MI_EXEC, MI_QUIT,
-       MI_EDIT, MI_OUTPUT, MI_OPTIONS, MI_LOAD, MI_SAVE };
+       MI_EDIT, MI_OUTPUT, MI_OPTIONS, MI_LOAD, MI_SAVE, MI_ICONIFY };
 int  menu_item_id(int obj);
+
+/* RXPORT.C - the STREX port */
+void port_open(void);
+void port_close(void);
+int  port_message(short *msg);
+int  port_pending(void);
+void port_idle(void);
+void port_reply(void *ticket, long rc, const char *s, long len);
+const char *port_name(void);
 
 /* CONFIG.C */
 void cfg_defaults(void);

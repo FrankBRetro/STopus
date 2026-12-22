@@ -1,0 +1,134 @@
+VERSION                            0 [ST-Opus 1.0]
+HELP                               0 [VERSION ERROR HELP QUIT TOFRONT ICONIFY UNICONIFY MESSAGE|SOURCE PATH RESCAN PARENT ROOT SWAP FREE|FILES DIRS ENTRIES SELECTED INFO|SELECT DESELECT ALL NONE TOGGLE|COPY MOVE DELETE MAKEDIR RENAME CLONE DATESTAMP PROTECT HIDE PRINT OVERWRITE|GETSIZES CHECKFIT HUNT SEARCH|READ HEXREAD EXECUTE SHELL BUTTON|OUTPUT FILTER LOADCONFIG SAVECONFIG]
+  -> 49 commands
+SOURCE                             0 [LEFT]
+SOURCE RIGHT                       0 [RIGHT]
+SOURCE LEFT                        0 [LEFT]
+PATH                               0 [C:\SRC\]
+PATH DEST                          0 [C:\DST\]
+FILES                              0 [A.TXT|B.TXT]
+DIRS                               0 [SUB\]
+ENTRIES                            0 [SUB\|A.TXT|B.TXT]
+FILES *.TXT                        0 [A.TXT|B.TXT]
+INFO A.TXT                         0
+  -> 6 ---- FILE
+INFO NOPE.TXT                      10
+FREE                               0
+  -> a number: 1
+-- selecting
+SELECT *.TXT                       0 [2]
+SELECTED                           0 [A.TXT|B.TXT]
+NONE                               0 [0]
+ALL                                0 [3]
+TOGGLE                             0 [0]
+COPY                               5
+ERROR                              0 [Nothing is selected in the source lister]
+-- copy, overwrite
+SELECT *.TXT                       0 [2]
+COPY                               0 [2]
+FILES DEST                         0 [A.TXT|B.TXT]
+SELECT A.TXT                       0 [1]
+COPY                               5
+ERROR                              0 [0 done, 1 skipped: they were there already (OVERWRITE is OFF)]
+OVERWRITE                          0 [OFF]
+OVERWRITE ON                       0 [ON]
+SELECT A.TXT                       0 [1]
+COPY                               0 [1]
+OVERWRITE OFF                      0 [OFF]
+-- makedir, rename, clone, protect, move, delete
+MAKEDIR NEW                        0 [NEW]
+DIRS                               0 [NEW\|SUB\]
+MAKEDIR NEW                        10
+RENAME B.TXT C.TXT                 0
+FILES                              0 [A.TXT|C.TXT]
+CLONE A.TXT D.TXT                  0
+CLONE A.TXT D.TXT                  5
+SELECT D.TXT                       0 [1]
+PROTECT ON                         0 [1]
+INFO D.TXT                         0
+  -> r---
+SELECT D.TXT                       0 [1]
+PROTECT OFF                        0 [1]
+INFO D.TXT                         0
+  -> ----
+SELECT D.TXT                       0 [1]
+MOVE                               0 [1]
+FILES                              0 [A.TXT|C.TXT]
+FILES RIGHT                        0 [A.TXT|B.TXT|D.TXT]
+SOURCE RIGHT                       0 [RIGHT]
+SELECT D.TXT                       0 [1]
+DELETE                             0 [1]
+FILES                              0 [A.TXT|B.TXT]
+SOURCE LEFT                        0 [LEFT]
+SELECT NEW                         0 [1]
+DELETE                             0 [1]
+DIRS                               0 [SUB\]
+-- folders
+SELECT SUB                         0 [1]
+GETSIZES                           0 [6]
+CHECKFIT                           0
+  -> 6 FITS
+COPY                               0 [1]
+PATH RIGHT C:\DST\SUB              0 [C:\DST\SUB\]
+FILES RIGHT                        0 [C.DOC]
+PARENT RIGHT                       0 [C:\DST\]
+ROOT RIGHT                         0 [C:\]
+PATH RIGHT "C:\DST"                0 [C:\DST\]
+PATH LEFT C:\NOWHERE               10
+ERROR                              0 [Can't read C:\NOWHERE\]
+PATH LEFT                          0 [C:\SRC\]
+SWAP                               0
+PATH LEFT                          0 [C:\DST\]
+SWAP                               0
+RESCAN BOTH                        0
+-- finding
+NONE                               0 [0]
+HUNT *.DOC                         0 [C:\SRC\SUB\C.DOC]
+HUNT *.XYZ                         0 []
+SEARCH needle                      0 [C:\SRC\C.TXT:2: find the needle]
+SELECT C.TXT                       0 [1]
+SEARCH needle                      0 [C:\SRC\C.TXT:2: find the needle]
+-- running
+EXECUTE C:\BIN\ECHO.TTP hello worl 0 [hello world]
+EXECUTE C:\BIN\FAIL.TTP            3
+ERROR                              0 [FAIL.TTP ended with exit code 3]
+EXECUTE C:\BIN\NOPE.TTP            10
+ERROR                              0 [Can't find program C:\BIN\NOPE.TTP]
+SELECT A.TXT                       0 [1]
+EXECUTE C:\BIN\ECHO.TTP {o} in {s} 0 [A.TXT in C:/SRC/]
+SHELL echo one; echo two           0 [one|two]
+BUTTON 9 9                         10
+BUTTON 6 4                         5
+BUTTON 1 1                         0
+SELECTED                           0 [SUB\|A.TXT|C.TXT]
+BUTTON 2 1                         0
+-- settings
+FILTER *.TXT                       0 [*.TXT]
+FILES                              0 [A.TXT|C.TXT]
+FILTER OFF                         0 [OFF]
+FILES                              0 [A.TXT|C.TXT]
+OUTPUT                             0 [WINDOW]
+OUTPUT FILE                        0 [FILE]
+OUTPUT WINDOW                      0 [WINDOW]
+OUTPUT LOUD                        10
+MESSAGE all done                   0
+SELECT *.TXT                       0 [2]
+DESELECT C.TXT                     0 [1]
+SELECTED                           0 [A.TXT]
+DATESTAMP                          0 [1]
+SELECT A.TXT                       0 [1]
+HIDE ON                            0 [1]
+SELECT A.TXT                       0 [1]
+PRINT                              10
+ERROR                              0 [The printer is not ready]
+NONE                               0 [0]
+RESCAN LEFT                        0
+HEXREAD A.TXT                      0
+ICONIFY                            0
+UNICONIFY                          0
+TOFRONT                            0
+SAVECONFIG C:\T.INF                0 [C:\T.INF]
+LOADCONFIG C:\T.INF                0 [C:\T.INF]
+READ A.TXT                         0
+NOPE                               20
+QUIT                               0

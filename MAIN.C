@@ -30,7 +30,9 @@ int pathedit = -1;
 char pathbuf[PATHLEN];
 static int pathcur;
 static GRECT prevsize;
-static long lastclock;
+static long lastcheck;
+static int native_icon;               /* AES has WF_ICONIFY and the iconifier */
+static GRECT icon_saved;              /* our own iconify: where the window was */
 
 /* ------------------------------------------------------------ messages */
 void set_msg(const char *fmt, ...)
@@ -289,6 +291,58 @@ void request_quit(void)
     quitting = 1;
 }
 
+/* ------------------------------------------------------------ iconify */
+static void get_work(void)
+{
+    wind_get(mainwin, WF_WORKXYWH, &work.g_x, &work.g_y, &work.g_w, &work.g_h);
+}
+
+/* Does the AES iconify windows itself? (AES 4.1, or appl_getinfo says so:
+ * WF_ICONIFY in the wind_set modes and an iconifier gadget.) */
+static int aes_can_iconify(void)
+{
+    short o1 = 0, o2 = 0, o3 = 0, o4 = 0;
+    if (_AESversion >= 0x0410) return 1;
+    if (_AESversion < 0x0400 && appl_find("?AGI") < 0) return 0;
+    if (!appl_getinfo(11, &o1, &o2, &o3, &o4)) return 0;
+    return (o1 & 0x80) && (o3 & 1);
+}
+
+/* Without AES help, ST-Opus shrinks its window to a small "Opus" box at
+ * the bottom left of the desk; a click (or the fuller) brings it back. */
+void iconify(void)
+{
+    short w, h, d;
+    if (iconified) return;
+    if (native_icon) {
+        short m[8];
+        m[0] = WM_ICONIFY; m[1] = gl_apid; m[2] = 0; m[3] = mainwin;
+        m[4] = -1; m[5] = -1; m[6] = 72; m[7] = 72;
+        appl_write(gl_apid, 16, m);
+        return;
+    }
+    if (pathedit >= 0) path_end(0);
+    wind_get(mainwin, WF_CURRXYWH, &icon_saved.g_x, &icon_saved.g_y, &icon_saved.g_w, &icon_saved.g_h);
+    wind_calc(WC_BORDER, NAME | CLOSER | FULLER | MOVER, 0, 0, 9 * gl_wchar, 2 * gl_hchar + 8, &d, &d, &w, &h);
+    iconified = 1;
+    pal_off();
+    wind_set_str(mainwin, WF_NAME, "Opus");
+    wind_set(mainwin, WF_CURRXYWH, desk.g_x, desk.g_y + desk.g_h - h, w, h);
+    get_work();
+    inval_all();
+}
+
+void uniconify(void)
+{
+    if (!iconified) return;
+    if (native_icon) return;               /* the AES sends WM_UNICONIFY */
+    iconified = 0;
+    wind_set_str(mainwin, WF_NAME, " ST-Opus ");
+    wind_set(mainwin, WF_CURRXYWH, icon_saved.g_x, icon_saved.g_y, icon_saved.g_w, icon_saved.g_h);
+    get_work(); calc_layout(); inval_all();
+    pal_check();
+}
+
 static void status_button(int k, int rmb)
 {
     char buf[LABLEN];
@@ -314,15 +368,7 @@ static void status_button(int k, int rmb)
         set_msg(prefs.filteron ? "Filter on: %s" : "Filter off", prefs.filter);
         break;
     case 3: toggle_edit(); break;
-    case 4:
-        if (_AESversion >= 0x0410) {
-            short m[8];
-            m[0] = WM_ICONIFY; m[1] = gl_apid; m[2] = 0; m[3] = mainwin;
-            m[4] = -1; m[5] = -1; m[6] = 72; m[7] = 72;
-            appl_write(gl_apid, 16, m);
-        } else
-            set_msg("Iconify needs AES 4.1 (N.AES, XaAES, MagiC)");
-        break;
+    case 4: iconify(); break;
     case 5: request_quit(); break;
     }
 }
@@ -332,8 +378,12 @@ static void handle_click(int mx, int my, int mb, int clicks)
 {
     int i, r, c, rmb = (mb & 2) != 0;
 
-    if (wind_find(mx, my) != mainwin || iconified)
+    if (wind_find(mx, my) != mainwin)
         return;
+    if (iconified) {
+        if (!native_icon) uniconify();
+        return;
+    }
 
     if (pathedit >= 0 && !in_rect(mx, my, &L.ptxt[pathedit]))
         path_end(1);
@@ -474,6 +524,7 @@ static void handle_menu(int title, int obj)
     case MI_RESCAN:  read_dir(0); read_dir(1); inval_all(); sel_summary(); break;
     case MI_SWAP:    do_internal("Swap", 0); break;
     case MI_EXEC:    do_internal("Execute", 0); break;
+    case MI_ICONIFY: iconify(); break;
     case MI_QUIT:    request_quit(); break;
     case MI_EDIT:    toggle_edit(); break;
     case MI_OUTPUT:  dlg_output(); break;
@@ -493,14 +544,10 @@ static void handle_menu(int title, int obj)
 }
 
 /* ------------------------------------------------------------ window messages */
-static void get_work(void)
-{
-    wind_get(mainwin, WF_WORKXYWH, &work.g_x, &work.g_y, &work.g_w, &work.g_h);
-}
-
 static void handle_msg(short *m)
 {
     int t;
+    if (port_message(m)) return;              /* a STREX command or REXXD */
     if (m[0] == MN_SELECTED) { handle_menu(m[3], m[4]); return; }
     if (m[0] == AP_TERM)     { quitting = 1; return; }
 
@@ -524,6 +571,7 @@ static void handle_msg(short *m)
     case WM_CLOSED:   request_quit(); break;
     case WM_FULLED: {
         GRECT c;
+        if (iconified) { uniconify(); break; }
         wind_get(mainwin, WF_CURRXYWH, &c.g_x, &c.g_y, &c.g_w, &c.g_h);
         if (c.g_w == desk.g_w && c.g_h == desk.g_h && prevsize.g_w)
             c = prevsize;
@@ -534,6 +582,14 @@ static void handle_msg(short *m)
     case WM_SIZED:
     case WM_MOVED: {
         int w = m[6] < 320 ? 320 : m[6], h = m[7] < 160 ? 160 : m[7];
+        if (iconified) {                       /* our own icon: just move it */
+            short cw, ch, d;
+            wind_get(mainwin, WF_CURRXYWH, &d, &d, &cw, &ch);
+            wind_set(mainwin, WF_CURRXYWH, m[4], m[5], cw, ch);
+            get_work();
+            break;
+        }
+        w = m[6] < 320 ? 320 : m[6]; h = m[7] < 160 ? 160 : m[7];
         wind_set(mainwin, WF_CURRXYWH, m[4], m[5], w, h);
         get_work(); calc_layout();
         if (m[0] == WM_SIZED) inval_all();
@@ -555,14 +611,15 @@ static void handle_msg(short *m)
 }
 
 /* ------------------------------------------------------------ clock */
+/* The status line shows the time to the minute and free memory; it is
+ * looked at every 10 seconds and redrawn only when what it says changed. */
 static void tick(void)
 {
     long now = time(NULL);
     pal_check();                      /* catches accessories and other apps topping */
-    if (now != lastclock && !iconified) {
-        lastclock = now;
-        inval_status();
-    }
+    if (iconified || (now >= lastcheck && now - lastcheck < 10)) return;
+    lastcheck = now;
+    if (status_changed()) inval_status();
 }
 
 /* ------------------------------------------------------------ main */
@@ -597,8 +654,11 @@ int main(void)
     menu = build_menu();
     menu_bar(menu, 1);
 
-    kind = NAME | CLOSER | FULLER | MOVER | SIZER;
-    if (_AESversion >= 0x0410) kind |= SMALLER;
+    /* no SIZER: on AES 4.0 it adds a bar down the right; the fuller
+     * switches between full screen and the last position instead */
+    native_icon = aes_can_iconify();
+    kind = NAME | CLOSER | FULLER | MOVER;
+    if (native_icon) kind |= SMALLER;
     mainwin = wind_create(kind, desk.g_x, desk.g_y, desk.g_w, desk.g_h);
     if (mainwin < 0) {
         form_alert(1, "[3][ST-Opus: no window|available.][ OK ]");
@@ -623,9 +683,10 @@ int main(void)
     busy(0);
     inval_all();
     sel_summary();
+    port_open();                              /* STOPUS.1, where STREX works */
 
     while (!quitting) {
-        unsigned long tmo = jobs_running() ? 250 : 1000;
+        unsigned long tmo = port_pending() ? 0 : jobs_running() ? 250 : 2000;
         int ev = evnt_multi(MU_MESAG | MU_BUTTON | MU_KEYBD | MU_TIMER,
                             258, 3, 0,
                             0, 0, 0, 0, 0,
@@ -635,9 +696,11 @@ int main(void)
         if (ev & MU_BUTTON) handle_click(mx, my, mb, clicks);
         if (ev & MU_KEYBD)  handle_key(key, ks);
         if (ev & MU_TIMER) { jobs_poll(); tick(); }
+        port_idle();
         tw_refresh_all();
     }
 
+    port_close();
     for (kind = 0; kind < MAXTW; kind++)
         tw_close(kind);
     wind_close(mainwin);

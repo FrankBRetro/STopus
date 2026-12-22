@@ -49,10 +49,30 @@ static const short amiga_rgb[4][3] = {
 static const short amiga4[NCOL] = { 0, 1, 2, 3, 3, 3, 2, 1 };
 static const short std4[NCOL]   = { 0, 1, 0, 3, 2, 2, 0, 1 };   /* white black red green */
 
+/* With the Amiga palette, the Opus colours it hasn't got are drawn as a
+ * 50% checker of two of its pens, the way Workbench mixes shades:
+ *   red -> light blue (blue/white), purple -> dark blue (blue/black),
+ *   orange -> light grey (grey/white), dark grey -> grey/black.
+ * over < 0: a plain pen.  light: text on it is drawn black, else white. */
+static const struct { short base, over, light; } shade4[NCOL] = {
+    { 0, -1, 1 }, { 1, -1, 0 }, { 2, -1, 1 }, { 3, -1, 0 },
+    { 3,  2, 1 }, { 3,  1, 0 }, { 0,  2, 1 }, { 0,  1, 0 },
+};
+static short checker[16] = {
+    0x5555, (short)0xAAAA, 0x5555, (short)0xAAAA, 0x5555, (short)0xAAAA, 0x5555, (short)0xAAAA,
+    0x5555, (short)0xAAAA, 0x5555, (short)0xAAAA, 0x5555, (short)0xAAAA, 0x5555, (short)0xAAAA,
+};
+
+static int palset;
+static int shaded(int c)
+{
+    return planes == 2 && palset && c >= 0 && c < NCOL && shade4[c].over >= 0;
+}
+
 #define MAXPAL 8
 static short pal_pen[MAXPAL], saved_rgb[MAXPAL][3];
 static const short *pal_rgb[MAXPAL];
-static int npal, palset;
+static int npal;
 static const GRECT *pressed;
 
 const char *colname(int c) { return (c >= 0 && c < NCOL) ? cnames[c] : "?"; }
@@ -74,6 +94,8 @@ int pen(int c)
 /* pick a readable text colour for a given background */
 int text_on(int fg, int bg)
 {
+    if (shaded(bg))
+        return shade4[bg].light ? C_BLACK : C_WHITE;
     if (planes == 2 && palset && pen(fg) == 3 && pen(bg) == 0)
         return C_BLACK;                  /* Amiga blue on grey is too faint */
     if (pen(fg) != pen(bg)) return fg;
@@ -145,6 +167,7 @@ void gfx_init(void)
     }
     vst_alignment(vh, 0, 5, &d, &d);  /* left, top */
     vswr_mode(vh, MD_TRANS);
+    vsf_udpat(vh, checker, 1);        /* for the 4 colour shades          */
     vsf_interior(vh, 1);
     vsf_perimeter(vh, 0);
     vsl_type(vh, 1);
@@ -186,6 +209,15 @@ void fill(const GRECT *r, int c)
     short p[4];
     if (r->g_w <= 0 || r->g_h <= 0) return;
     p[0] = r->g_x; p[1] = r->g_y; p[2] = r->g_x + r->g_w - 1; p[3] = r->g_y + r->g_h - 1;
+    if (shaded(c)) {                    /* plain pen, then the checker over it */
+        vsf_color(vh, shade4[c].base);
+        vr_recfl(vh, p);
+        vsf_interior(vh, 4);            /* FIS_USER: the checker below      */
+        vsf_color(vh, shade4[c].over);
+        vr_recfl(vh, p);                /* MD_TRANS: only its set dots      */
+        vsf_interior(vh, 1);
+        return;
+    }
     vsf_color(vh, pen(c));
     vr_recfl(vh, p);
 }
@@ -401,7 +433,10 @@ static void draw_title(int i)
     int act = i == src, bg, fg, maxl;
     const char *p;
 
-    if (colmode) { bg = act ? C_RED : C_GREY; fg = act ? C_WHITE : C_BLACK; }
+    if (colmode) {
+        bg = act ? (planes == 2 ? C_BLUE : C_RED) : C_GREY;    /* solid blue: easier to read */
+        fg = act ? C_WHITE : C_BLACK;
+    }
     else         { bg = act ? C_BLACK : C_WHITE; fg = act ? C_WHITE : C_BLACK; }
     fill(&r, bg);
     if (!colmode) frame(&r, C_BLACK);
@@ -557,19 +592,15 @@ static void draw_drive(int r)
     }
 }
 
-static void draw_status(void)
+/* memory and time, to the minute */
+static void status_text(char *s)
 {
-    static const char *sb = "?EFCIQ";
-    GRECT r = L.status;
-    char s[100], st[16], tt[16], tot[16];
+    char st[16], tt[16], tot[16];
     long a, b;
     time_t now = time(NULL);
     struct tm *tm = localtime(&now);
     static const char *mon[] = { "Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec" };
-    int i, hr;
-
-    fill(&r, colmode ? C_GREY : C_WHITE);
-    line(r.g_x, r.g_y, r.g_x + r.g_w - 1, r.g_y, C_BLACK);
+    int hr;
 
     a = (long)Mxalloc(-1L, 0);
     if (a < 0) { a = (long)Malloc(-1L); b = 0; }
@@ -579,10 +610,31 @@ static void draw_status(void)
     sprintf(tot, "%ldK", (a + b) / 1024);
     hr = tm->tm_hour % 12;
     if (hr == 0) hr = 12;
-    sprintf(s, "ST:%s  TT:%s  TOTAL:%s  %02d-%s-%02d %2d:%02d:%02d%c",
+    sprintf(s, "ST:%s  TT:%s  TOTAL:%s  %02d-%s-%02d %2d:%02d%cM",
             st, tt, tot, tm->tm_mday, mon[tm->tm_mon], tm->tm_year % 100,
-            hr, tm->tm_min, tm->tm_sec, tm->tm_hour < 12 ? 'A' : 'P');
-    text_at(r.g_x + 4, r.g_y + (r.g_h - fh) / 2 + 1, s, (L.sbtn[0].g_x - r.g_x - 8) / fw, C_BLACK);
+            hr, tm->tm_min, tm->tm_hour < 12 ? 'A' : 'P');
+}
+
+static char shown_status[100];
+
+/* 1 if the status line would now read differently */
+int status_changed(void)
+{
+    char s[100];
+    status_text(s);
+    return strcmp(s, shown_status) != 0;
+}
+
+static void draw_status(void)
+{
+    static const char *sb = "?EFCIQ";
+    GRECT r = L.status;
+    int i;
+
+    fill(&r, colmode ? C_GREY : C_WHITE);
+    line(r.g_x, r.g_y, r.g_x + r.g_w - 1, r.g_y, C_BLACK);
+    status_text(shown_status);
+    text_at(r.g_x + 4, r.g_y + (r.g_h - fh) / 2 + 1, shown_status, (L.sbtn[0].g_x - r.g_x - 8) / fw, C_BLACK);
 
     for (i = 0; i < 6; i++) {
         char c[2];
@@ -598,7 +650,7 @@ void draw_iconified(const GRECT *clip)
     (void)clip;
     wind_get(mainwin, WF_WORKXYWH, &w.g_x, &w.g_y, &w.g_w, &w.g_h);
     fill(&w, colmode ? C_RED : C_WHITE);
-    text_centre(&w, "Opus", colmode ? C_WHITE : C_BLACK);
+    text_centre(&w, "Opus", colmode ? text_on(C_WHITE, C_RED) : C_BLACK);
 }
 
 /* ------------------------------------------------------------ redraw */

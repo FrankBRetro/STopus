@@ -10,7 +10,10 @@ Runs on TOS 1.x - 4.x and is friendly to MultiTOS / MiNT with N.AES or XaAES, an
 - Prefs menu to edit buttons, choose where command output goes (window, file, console or nowhere)
   and set options; settings are saved to `STOPUS.INF`
 - Under MiNT, programs run in the background with their output collected in a window
-- Colour in 256+ and 16 colours, the AmigaOS 2.04 palette in ST medium, black and white in ST high
+- Colour in 256+ and 16 colours, the AmigaOS 2.04 palette in ST medium (with patterns for the
+  in-between shades), black and white in ST high
+- A [STREX](https://github.com/FrankBRetro/STREX) port, `STOPUS.1`, so scripts can drive the listers,
+  copy, move, delete, hunt, search and run programs; `STREX/` has two example scripts
 
 See [STOPUS.TXT](STOPUS.TXT) for the full manual.
 
@@ -21,6 +24,8 @@ Needs the m68k-atari-mint cross tools with MiNTLib and GEMlib:
     make                      # STOPUS.PRG for any 68000 machine
     make CPU=-m68020-60       # 68020+ (TT / Falcon) build
     make install              # STOPUS/ folder ready to copy to the Atari
+    make test                 # tests the STREX port on this machine (needs STREX's host
+                              # build in ../STREX)
 
 ## Licence
 

@@ -40,9 +40,25 @@ typedef struct {
     char spath[PATHLEN], dpath[PATHLEN];
     char (*names)[NAMELEN];
     int nnames, next;
+    /* a STREX script waiting for this program (EXECUTE/SHELL) */
+    void *ticket;
+    char *cap;                  /* its output, for RESULT                */
+    long caplen, capmax;
+    long exitcode;              /* synchronous runs                      */
 } JOB;
 
 static JOB jobs[MAXJOBS];
+
+/* Scripts: RXPORT.C sets run_ticket before running a command line; the
+ * job started for it takes the ticket and answers when the program ends.
+ * run_state says what happened; for a run that has already finished,
+ * run_rc and run_out (malloc()ed, or NULL) are its exit code and output. */
+void *run_ticket;
+int   run_state;
+long  run_rc;
+char *run_out;
+long  run_outlen;
+#define CAPMAX 32768L           /* output kept for a script: RAM is short */
 
 #define MAXARGS 96
 static char argbuf[2048];
@@ -369,6 +385,7 @@ static int launch(int type, int out, unsigned char flags, const char *cwd, int *
     long r, h;
     int gem = type == T_GEMAPP;
 
+    run_state = RUN_FAILED;
     if (type == T_SHELL) {
         char line[1024];
         const char *sh = prefs.shell[0] ? prefs.shell : getenv("SHELL");
@@ -386,8 +403,11 @@ static int launch(int type, int out, unsigned char flags, const char *cwd, int *
     }
 
     /* GEM programs and console programs under a multitasking AES */
-    if (multitask && (gem || out == O_CONSOLE))
-        return launch_aes(prog, gem, cwd);
+    if (multitask && (gem || out == O_CONSOLE)) {
+        r = launch_aes(prog, gem, cwd);
+        if (r == 0) run_state = RUN_STARTED;   /* the AES runs it: no waiting */
+        return (int)r;
+    }
 
     if (cwd) set_dir(cwd);
 
@@ -410,6 +430,8 @@ static int launch(int type, int out, unsigned char flags, const char *cwd, int *
         full_redraw();
         if (r < 0) { set_err("Can't run %s (error %ld)", prog, r); return -1; }
         set_msg("%s finished, exit code %ld", prog, r);
+        run_state = RUN_DONE;
+        run_rc = r;
         return 0;
     }
 
@@ -437,6 +459,9 @@ static int launch(int type, int out, unsigned char flags, const char *cwd, int *
             if (r < 0) { set_err("Can't run %s (error %ld)", prog, r); if (j->deltmp) Fdelete(j->tmp); return -1; }
             j->pid = r;
             j->active = 1;
+            j->ticket = run_ticket;            /* a script waits for it */
+            if (run_ticket) { run_ticket = NULL; run_state = RUN_WAITING; }
+            else run_state = RUN_STARTED;
             *slot = k;
             set_msg("Running %s", prog);
             return 1;
@@ -449,27 +474,77 @@ static int launch(int type, int out, unsigned char flags, const char *cwd, int *
         restore_dir();
         j->active = 1;             /* so jobs_poll() can collect the output once */
         j->pid = 0;
+        j->exitcode = r;
+        j->ticket = run_ticket;
+        run_ticket = NULL;
         *slot = k;
         if (r < 0) set_err("Can't run %s (error %ld)", prog, r);
         else set_msg("%s finished, exit code %ld", prog, r);
+        run_state = RUN_DONE;
+        run_rc = r < 0 ? RXS_RC_ERROR : r;
         jobs_poll();
-        return 0;
+        return r < 0 ? -1 : 0;
     }
 }
 
 /* ------------------------------------------------------------ jobs */
+static void capture(JOB *j, const char *buf, long n)
+{
+    if (j->caplen + n > CAPMAX) n = CAPMAX - j->caplen;
+    if (n <= 0) return;
+    if (j->caplen + n + 1 > j->capmax) {
+        long m = j->capmax ? j->capmax * 2 : 2048;
+        char *c;
+        while (m < j->caplen + n + 1) m *= 2;
+        if (m > CAPMAX + 1) m = CAPMAX + 1;
+        if (!(c = realloc(j->cap, m))) return;
+        j->cap = c;
+        j->capmax = m;
+    }
+    memcpy(j->cap + j->caplen, buf, n);
+    j->caplen += n;
+    j->cap[j->caplen] = 0;
+}
+
 static void job_read(JOB *j)
 {
     long h, n;
     char buf[1024];
-    if (j->out != O_WINDOW) return;
+    if (j->out != O_WINDOW && !j->ticket) return;
     if ((h = Fopen(j->tmp, 0)) < 0) return;
     Fseek(j->pos, (short)h, 0);
     while ((n = Fread((short)h, sizeof(buf), buf)) > 0) {
-        tw_append(TW_OUT, buf, n);
+        if (j->out == O_WINDOW) tw_append(TW_OUT, buf, n);
+        if (j->ticket) capture(j, buf, n);
         j->pos += n;
     }
     Fclose((short)h);
+}
+
+/* the script's answer: the exit code is RC; RESULT is the output */
+static void job_answer(JOB *j, long code)
+{
+    const char *n;
+    if (!j->ticket) return;
+    while (j->caplen && (j->cap[j->caplen - 1] == '\n' || j->cap[j->caplen - 1] == '\r'))
+        j->cap[--j->caplen] = 0;            /* RESULT without the last newline */
+    if (code) {
+        n = strrchr(j->prog, '\\');
+        set_err("%s ended with exit code %ld", n ? n + 1 : j->prog, code);
+    }
+    if (j->pid > 0)
+        port_reply(j->ticket, code, j->cap, j->caplen);
+    else {                              /* synchronous: the handler answers */
+        run_state = RUN_DONE;
+        run_rc = code;
+        run_out = j->cap;
+        run_outlen = j->caplen;
+        j->cap = NULL;
+    }
+    free(j->cap);
+    j->cap = NULL;
+    j->caplen = j->capmax = 0;
+    j->ticket = NULL;
 }
 
 static void job_next(JOB *j, int k);
@@ -487,7 +562,9 @@ void jobs_poll(void)
             if (r == 0) continue;               /* still running */
             job_read(j);
             if (r > 0) set_msg("%s finished, exit code %d", j->prog, (int)(short)(r & 0xffff));
-        }
+            job_answer(j, r > 0 ? (long)(short)(r & 0xffff) : RXS_RC_ERROR);
+        } else
+            job_answer(j, j->exitcode < 0 ? RXS_RC_ERROR : j->exitcode);
         if (j->deltmp) Fdelete(j->tmp);
         j->active = 0;
         if (j->pid <= 0) continue;          /* synchronous run: caller tidies up */
@@ -609,10 +686,16 @@ void run_func(const FUNC *f, int rmb)
 
 void run_cmdline(const char *line, int out)
 {
+    run_line(line, T_PROGRAM, out);
+}
+
+/* a command line as a Program or Shell function, {codes} and all */
+void run_line(const char *line, int type, int out)
+{
     FUNC f;
-    if (is_internal(line)) { do_internal(line, 0); return; }
+    if (type == T_PROGRAM && is_internal(line)) { do_internal(line, 0); return; }
     memset(&f, 0, sizeof(f));
-    f.type = T_PROGRAM;
+    f.type = type;
     f.out = out;
     f.flags = F_CDSRC | F_RESCANS | F_WAIT;
     strncpy(f.cmd, line, CMDLEN - 1);

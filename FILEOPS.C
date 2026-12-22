@@ -16,6 +16,13 @@ const char *internal_names[] = {
     "Swap", "SrcToDst", "Buffers", "Execute", "Help", "Configure", "Quit", NULL
 };
 
+/* Script mode (STREX): no dialogs or alerts.  Errors go to lasterr and are
+ * counted, existing files are replaced only when script_over is set, and
+ * Hunt/Search lines go to fop_sink instead of the Output window. */
+int script_mode, script_over;
+int fop_ok, fop_bad, fop_skip;
+void (*fop_sink)(const char *line);
+
 static char *cbuf;
 #define CBUFSIZE 32768L
 static int over_all, aborted;
@@ -90,10 +97,14 @@ static int exists(const char *p)
     return Fattrib(p, 0, 0) >= 0;
 }
 
+const char *dos_err(long e) { return errstr(e); }
+
 static int report(const char *what, const char *name, long err)
 {
     char a[200];
+    fop_bad++;
     set_err("%s %s: %s", what, name, errstr(err));
+    if (script_mode) return 0;
     sprintf(a, "[3][%.28s|%.28s|%.28s][Skip|Abort]", what, name, errstr(err));
     if (form_alert(1, a) == 2) aborted = 1;
     return 0;
@@ -142,12 +153,14 @@ static long copy_file(const char *from, const char *to)
 
     if (!strcmp(from, to)) return -36;
     if (exists(to)) {
-        if (prefs.confover && !over_all) {
+        if (script_mode) {
+            if (!script_over) { fop_skip++; return 1; }
+        } else if (prefs.confover && !over_all) {
             const char *nm = strrchr(to, '\\');
             sprintf(a, "[2][%.28s|already exists.][Replace|All|Skip]", nm ? nm + 1 : to);
             switch (form_alert(1, a)) {
             case 2: over_all = 1; break;
-            case 3: return 1;                    /* skipped */
+            case 3: fop_skip++; return 1;        /* skipped */
             }
         }
         Fattrib(to, 1, 0);
@@ -259,7 +272,7 @@ void fop_copy(int move, int ask)
             }
         }
         if (r < 0) report(move ? "Can't move" : "Can't copy", e->name, r);
-        else if (r == 0) done++;
+        else if (r == 0) { done++; fop_ok++; }
         e->sel = 0;
     }
     busy(0);
@@ -278,7 +291,7 @@ void fop_delete(void)
 
     if (!(v = snap_sel(s, &n))) return;
     nsel(s, &f, &d);
-    if (prefs.confdel) {
+    if (prefs.confdel && !script_mode) {
         if (d) sprintf(a, "[3][Delete %d file(s) and %d|directory(s) with everything|inside them?][Delete|Cancel]", f, d);
         else sprintf(a, "[3][Delete %d file(s)?][Delete|Cancel]", f);
         if (form_alert(2, a) != 1) { free(v); return; }
@@ -295,7 +308,7 @@ void fop_delete(void)
             r = Fdelete(p);
         }
         if (r < 0) report("Can't delete", e->name, r);
-        else if (r == 0) done++;
+        else if (r == 0) { done++; fop_ok++; }
         if (esc_pressed()) aborted = 1;
     }
     busy(0);
@@ -315,6 +328,64 @@ void fop_makedir(void)
     rescan(src);
     if (!strcmp(lst[src].path, lst[DST].path)) rescan(DST);
     set_msg("Created %s", nm);
+}
+
+/* ---- named versions, for scripts (no dialogs): in the source directory */
+static int bad_name(const char *nm)
+{
+    if (!nm || !*nm || strlen(nm) >= NAMELEN - 1 || strchr(nm, '\\') || strchr(nm, ':')) {
+        set_err("Not a valid name: %s", nm ? nm : "");
+        return 1;
+    }
+    return 0;
+}
+
+static void rescan_both(void)
+{
+    rescan(src);
+    if (!strcmp(lst[src].path, lst[DST].path)) rescan(DST);
+}
+
+long fop_makedir_named(const char *nm)
+{
+    char p[PATHLEN];
+    long r;
+    if (bad_name(nm)) return -1;
+    sprintf(p, "%s%s", lst[src].path, nm);
+    if ((r = Dcreate(p)) < 0) { set_err("Can't create %s: %s", nm, errstr(r)); return r; }
+    rescan_both();
+    return 0;
+}
+
+long fop_rename_named(const char *old, const char *nm)
+{
+    char from[PATHLEN], to[PATHLEN];
+    long r;
+    if (bad_name(old) || bad_name(nm)) return -1;
+    sprintf(from, "%s%s", lst[src].path, old);
+    sprintf(to, "%s%s", lst[src].path, nm);
+    if ((r = Frename(0, from, to)) < 0) { set_err("Can't rename %s: %s", old, errstr(r)); return r; }
+    rescan_both();
+    return 0;
+}
+
+long fop_clone_named(const char *old, const char *nm)
+{
+    char from[PATHLEN], to[PATHLEN];
+    long r, a;
+    if (bad_name(old) || bad_name(nm)) return -1;
+    if (!get_cbuf()) return -39;
+    sprintf(from, "%s%s", lst[src].path, old);
+    sprintf(to, "%s%s", lst[src].path, nm);
+    if ((a = Fattrib(from, 0, 0)) < 0) { set_err("No such file: %s", old); return a; }
+    aborted = 0;
+    busy(1);
+    r = (a & FA_DIR) ? copy_tree(from, to) : copy_file(from, to);
+    busy(0);
+    rescan_both();
+    if (r < 0) { set_err("Can't clone %s: %s", old, errstr(r)); return r; }
+    if (r > 0) { set_err("%s is there already (OVERWRITE is OFF)", nm); return 1; }
+    return 0;
 }
 
 void fop_rename(void)
@@ -439,8 +510,9 @@ static void hunt_dir(const char *dir, const char *pat)
     v = read_names(dir, &n);
     for (k = 0; k < n && !aborted; k++) {
         if (wildmatch(pat, v[k].name)) {
-            sprintf(p, "%s%s%s\n", dir, v[k].name, (v[k].attr & FA_DIR) ? "\\" : "");
-            tw_puts(TW_OUT, p);
+            sprintf(p, "%s%s%s", dir, v[k].name, (v[k].attr & FA_DIR) ? "\\" : "");
+            if (fop_sink) fop_sink(p);
+            else { strcat(p, "\n"); tw_puts(TW_OUT, p); }
             if (!hunt_found++) strcpy(hunt_first, dir);
         }
         if (v[k].attr & FA_DIR) {
@@ -458,18 +530,21 @@ void fop_hunt(const char *arg)
     char pat[LABLEN] = "";
     if (arg && *arg) strncpy(pat, arg, LABLEN - 1);
     else if (!dlg_prompt("Hunt", "Find files matching (wildcards):", pat, LABLEN - 2)) return;
-    tw_open("Hunt results", TW_OUT);
-    if (prefs.clearwin) tw_clear(TW_OUT);
-    tw_puts(TW_OUT, "Hunting for ");
-    tw_puts(TW_OUT, pat);
-    tw_puts(TW_OUT, "\n");
+    if (!fop_sink) {
+        tw_open("Hunt results", TW_OUT);
+        if (prefs.clearwin) tw_clear(TW_OUT);
+        tw_puts(TW_OUT, "Hunting for ");
+        tw_puts(TW_OUT, pat);
+        tw_puts(TW_OUT, "\n");
+    }
     hunt_found = 0;
     aborted = 0;
     busy(1);
     hunt_dir(lst[src].path, pat);
     busy(0);
     set_msg("Hunt: %d found%s", hunt_found, aborted ? " (aborted)" : "");
-    if (hunt_found) {
+    fop_ok = hunt_found;
+    if (hunt_found && !script_mode) {
         char a[200];
         sprintf(a, "[1][Found %d match(es).|First is in|%.30s][Go there|Stay]", hunt_found, hunt_first);
         if (form_alert(1, a) == 1) go_path(src, hunt_first, 1);
@@ -483,8 +558,9 @@ static int check_line(const char *path, char *line, int len, int lineno, const c
     line[len] = 0;
     for (k = 0; k <= len; k++) low[k] = toupper((unsigned char)line[k]);
     if (!strstr(low, needle)) return 0;
-    sprintf(out, "%s:%d: %s\n", path, lineno, line);
-    tw_puts(TW_OUT, out);
+    sprintf(out, "%s:%d: %s", path, lineno, line);
+    if (fop_sink) fop_sink(out);
+    else { strcat(out, "\n"); tw_puts(TW_OUT, out); }
     return 1;
 }
 
@@ -543,8 +619,10 @@ void fop_search(const char *arg)
     if (!text[0] || !get_cbuf()) return;
     for (k = 0; text[k]; k++) needle[k] = toupper((unsigned char)text[k]);
     needle[k] = 0;
-    tw_open("Search results", TW_OUT);
-    if (prefs.clearwin) tw_clear(TW_OUT);
+    if (!fop_sink) {
+        tw_open("Search results", TW_OUT);
+        if (prefs.clearwin) tw_clear(TW_OUT);
+    }
     aborted = 0;
     busy(1);
     for (k = 0; k < l->n && !aborted; k++) {
@@ -557,6 +635,7 @@ void fop_search(const char *arg)
     }
     busy(0);
     inval(&L.list[src]);
+    fop_ok = hits;
     set_msg("Search: %d line(s) matched%s", hits, aborted ? " (aborted)" : "");
 }
 
@@ -604,6 +683,7 @@ void fop_datestamp(void)
             Fdatime(&dt, (short)h, 1);
             Fclose((short)h);
             done++;
+            fop_ok++;
         } else
             report("Can't datestamp", e->name, h);
     }
@@ -612,7 +692,10 @@ void fop_datestamp(void)
     set_msg("Datestamped %d file(s)", done);
 }
 
-void fop_attr(int bit)
+void fop_attr(int bit) { fop_attr_set(bit, -1); }
+
+/* mode: -1 toggle, 0 clear, 1 set */
+void fop_attr_set(int bit, int mode)
 {
     int s = src, n, k, *v;
     char p[PATHLEN];
@@ -623,11 +706,13 @@ void fop_attr(int bit)
         entry_path(s, v[k], p);
         if ((a = Fattrib(p, 0, 0)) < 0) { report("Can't read attributes of", e->name, a); continue; }
         a &= (FA_RDONLY | FA_HIDDEN | FA_SYSTEM | FA_CHANGED);
-        if ((r = Fattrib(p, 1, (short)(a ^ bit))) < 0) report("Can't change", e->name, r);
+        a = mode < 0 ? (a ^ bit) : mode ? (a | bit) : (a & ~bit);
+        if ((r = Fattrib(p, 1, (short)a)) < 0) report("Can't change", e->name, r);
+        else fop_ok++;
     }
     free(v);
     rescan(s);
-    set_msg(bit == FA_RDONLY ? "Toggled read-only on %d" : "Toggled hidden on %d", n);
+    set_msg(bit == FA_RDONLY ? "Read-only changed on %d" : "Hidden changed on %d", n);
 }
 
 /* ------------------------------------------------------------ printing */
@@ -638,9 +723,11 @@ void fop_print(void)
     long fi, fo, r;
     if (!(v = snap_sel(s, &n))) return;
     sprintf(a, "[2][Print %d file(s)|to the printer port?][Print|Cancel]", n);
-    if (form_alert(1, a) != 1 || !get_cbuf()) { free(v); return; }
-    while (!Bcostat(0))
+    if ((!script_mode && form_alert(1, a) != 1) || !get_cbuf()) { free(v); return; }
+    while (!Bcostat(0)) {
+        if (script_mode) { set_err("The printer is not ready"); fop_bad++; free(v); return; }
         if (form_alert(1, "[3][The printer is not ready.][Retry|Cancel]") != 1) { free(v); return; }
+    }
     fo = Fopen("PRN:", 1);
     if (fo < 0) fo = 3;
     busy(1);
@@ -654,6 +741,7 @@ void fop_print(void)
             Fwrite((short)fo, r, cbuf);
         Fwrite((short)fo, 1, "\f");
         Fclose((short)fi);
+        fop_ok++;
         e->sel = 0;
     }
     if (fo != 3) Fclose((short)fo);
