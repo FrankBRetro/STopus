@@ -331,19 +331,46 @@ long Pexec(short mode, const char *prog, const void *tail, const void *env)
 {
     char h[2048], dir[2048], cmd[4096];
     const unsigned char *t = tail;
+    char *av[64];
+    int ac = 0;
     pid_t pid;
-    (void)env;
     if (mode != 100 && mode != 0) return -32;
     host_path(prog, h);
     host_path(".", dir);
-    snprintf(cmd, sizeof cmd, "'%s' %.*s", h, t[0] < 127 ? t[0] : 0, (const char *)t + 1);
-    for (char *p = cmd + strlen(h) + 3; *p; p++) if (*p == '\\') *p = '/';   /* paths in arguments */
+    if (t[0] == 127 && env)
+    {
+        /* the ARGV scheme: ARGV=\0 prog\0 arg\0 ... \0\0; each argument is
+         * one whole name, spaces and all */
+        const char *e = env;
+        while (*e && strncmp(e, "ARGV=", 5))
+            e += strlen(e) + 1;
+        if (!*e) return -33;
+        e += strlen(e) + 1;             /* past ARGV=                     */
+        e += strlen(e) + 1;             /* past the program's own name    */
+        av[ac++] = h;
+        while (*e && ac < 63)
+        {
+            char *a = strdup(e), *p;
+            for (p = a; *p; p++) if (*p == '\\') *p = '/';
+            av[ac++] = a;
+            e += strlen(e) + 1;
+        }
+        av[ac] = NULL;
+    }
+    else
+    {
+        snprintf(cmd, sizeof cmd, "'%s' %.*s", h, t[0] < 127 ? t[0] : 0, (const char *)t + 1);
+        for (char *p = cmd + strlen(h) + 3; *p; p++) if (*p == '\\') *p = '/';   /* paths in arguments */
+    }
     pid = fork();
     if (pid < 0) return -39;
     if (pid == 0) {
         if (chdir(dir)) _exit(127);
         setenv("STOPUS_ROOT", root, 1);
-        execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
+        if (ac)
+            execv(h, av);
+        else
+            execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
         _exit(127);
     }
     if (mode == 100) return pid;
@@ -352,6 +379,89 @@ long Pexec(short mode, const char *prog, const void *tail, const void *env)
         waitpid(pid, &st, 0);
         return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
     }
+}
+
+/* drives named in $STOPUS_SHORT (say "D") are TOS drives: 8.3 names */
+long Dpathconf(const char *p, short which)
+{
+    const char *sh = getenv("STOPUS_SHORT");
+    int d = (p[0] && p[1] == ':') ? toupper((unsigned char)p[0]) : 'A' + curdrv;
+    if (which != 3) return -32;
+    return (sh && strchr(sh, d)) ? 12 : 255;
+}
+
+/* long names, as MiNT gives them; on a STOPUS_SHORT drive only 8.3 ones */
+#define MAXDIRH 8
+static DIR *dirh[MAXDIRH];
+static int dirshort[MAXDIRH];
+
+long Dopendir(const char *p, short flag)
+{
+    char h[2048];
+    int k;
+    (void)flag;
+    for (k = 0; k < MAXDIRH && dirh[k]; k++) ;
+    if (k == MAXDIRH) return -35;
+    host_path(p, h);
+    if (!(dirh[k] = opendir(h))) return errno_dos();
+    dirshort[k] = Dpathconf(p, 3) <= 12;
+    return 0x100 + k;
+}
+
+long Dreaddir(short len, long hd, char *buf)
+{
+    int k = (int)hd - 0x100;
+    struct dirent *de;
+    if (k < 0 || k >= MAXDIRH || !dirh[k]) return -37;
+    while ((de = readdir(dirh[k])) != NULL)
+    {
+        if (dirshort[k] && strlen(de->d_name) > 12) continue;
+        if ((int)strlen(de->d_name) + 5 > len) return -64;      /* ERANGE */
+        memset(buf, 0, 4);
+        strcpy(buf + 4, de->d_name);
+        return 0;
+    }
+    return -49;                                                 /* ENMFIL */
+}
+
+long Dclosedir(long hd)
+{
+    int k = (int)hd - 0x100;
+    if (k < 0 || k >= MAXDIRH || !dirh[k]) return -37;
+    closedir(dirh[k]);
+    dirh[k] = NULL;
+    return 0;
+}
+
+/* the kernel's XATTR layout, as in LISTER.C */
+typedef struct
+{
+    unsigned short mode;
+    long index;
+    unsigned short dev;
+    short rdev;
+    unsigned short nlink, uid, gid;
+    long size, blksize, nblocks;
+    unsigned short mtime, mdate, atime, adate, ctime, cdate;
+    short attr;
+    short res1;
+    long res2[2];
+} HXATTR;
+
+long Fxattr(short flag, const char *n, void *buf)
+{
+    char h[2048];
+    struct stat st;
+    HXATTR *x = buf;
+    (void)flag;
+    host_path(n, h);
+    if (stat(h, &st)) return errno_dos();
+    memset(x, 0, sizeof(*x));
+    x->mode = S_ISDIR(st.st_mode) ? 0040000 : 0100000;
+    x->size = S_ISDIR(st.st_mode) ? 0 : (long)st.st_size;
+    dos_time(st.st_mtime, &x->mdate, &x->mtime);
+    x->attr = (short)attr_of(&st);
+    return 0;
 }
 
 long Pwaitpid(short pid, short flag, long *ru)

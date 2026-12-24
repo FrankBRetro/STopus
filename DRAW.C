@@ -467,7 +467,7 @@ static void draw_list(int i, const GRECT *clip)
 {
     LISTER *l = &lst[i];
     GRECT r = L.list[i], c = L.list[i];
-    char buf[160];
+    char buf[NAMELEN + 64];
     int j, bg = colmode ? C_GREY : C_WHITE;
 
     if (!rc_and(clip, &c)) return;

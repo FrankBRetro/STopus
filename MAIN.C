@@ -549,7 +549,18 @@ static void handle_msg(short *m)
     int t;
     if (port_message(m)) return;              /* a STREX command or REXXD */
     if (m[0] == MN_SELECTED) { handle_menu(m[3], m[4]); return; }
-    if (m[0] == AP_TERM)     { quitting = 1; return; }
+    if (m[0] == AP_TERM)                      /* shutdown or resolution change */
+    {
+        if (cfg_dirty &&
+            form_alert(1, "[2][ST-Opus is being closed.|The configuration has|been changed: save it?][Save|Discard]") == 1)
+        {
+            char f[PATHLEN];
+            cfg_path(f);
+            cfg_save(f);
+        }
+        quitting = 1;
+        return;
+    }
 
     if (m[3] != mainwin) {
         if ((t = tw_find(m[3])) >= 0) tw_message(t, m);
@@ -633,6 +644,11 @@ int main(void)
     if (appl_init() < 0)
         return 1;
     multitask = _AESnumapps != 1;
+    /* Tell the AES that ST-Opus takes long file names (0x0100) and quits
+     * cleanly on AP_TERM (0x0001).  Only on AES 4: older ones would try to
+     * start a nonsense program when ST-Opus quits. */
+    if (_AESversion >= 0x0400)
+        shel_write(9, 0x0101, 0, NULL, NULL);
     have_mint = Getcookie(C_MiNT, &cv) == C_FOUND;
     if (multitask)
         menu_register(gl_apid, "  ST-Opus ");

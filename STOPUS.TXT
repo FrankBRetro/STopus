@@ -204,6 +204,10 @@ MULTITASKING
   window was.
 * The time (to the minute) and free memory in the status line are looked
   at every 10 seconds, and the line is only redrawn when they changed.
+* On AES 4 and later ST-Opus tells the AES (shel_write mode 9) that it
+  takes long file names and quits cleanly when asked (AP_TERM): on a
+  shutdown or resolution change it offers to save a changed
+  configuration, then quits.
 * All drawing uses the AES rectangle list inside wind_update(), menus,
   dialogs and windows are standard GEM, and AP_TERM, iconify (WM_ICONIFY,
   WM_ALLICONIFY), WM_BOTTOMED, WM_ONTOP / WM_UNTOPPED are handled.
@@ -342,8 +346,29 @@ LIMITS
 Command fields in the button editor show up to 58 characters (longer
 commands can be put in STOPUS.INF, up to 127).  Viewers load the first
 256K of a text file or 64K in hex.  The Output window keeps the last
-3000 lines.  File names are read with Fsfirst/Fsnext, so under MiNT the
-listers show the TOS-domain 8.3 names.
+3000 lines.
+
+LONG FILE NAMES
+---------------
+Under MiNT (and SpriNT) the listers show long file names, up to 127
+characters, on drives that have them; plain TOS, and TOS drives under
+MiNT, show 8.3 names as before.  A long name widens the name column, and
+the lister then scrolls sideways.  Names are sorted and matched without
+regard to case, and an extension is whatever follows the last dot.
+
+ST-Opus asks each drive how long a name may be.  It never makes up a
+shortened name: copying or moving a file or folder with a long name to
+an 8.3 drive, or typing a long name for Makedir, Rename, Clone or
+Copy As there, is refused with a message saying why (use Copy As or
+Rename to give it an 8.3 name first).  Inside a folder copied to an
+8.3 drive, files with long names are skipped and reported.
+
+Programs get names with spaces as single arguments: when an argument
+has a space (or the line is long), ST-Opus passes the arguments with the
+ARGV scheme, which MiNTLib programs read for main(argc, argv).
+
+A lister's folder may be up to 126 characters long.  Dialog fields show
+up to 74 characters, so a longer name can't be typed in full there.
 
 
 LICENCE AND CREDITS

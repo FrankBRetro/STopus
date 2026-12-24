@@ -54,3 +54,21 @@ cat "$W/root/C/BAK/A.TXT" "$W/root/C/OUT/GAMES/NOTE.TXT" "$W/root/C/OUT/TOOLS/NO
 } > "$W/out" 2>&1 < /dev/null
 if grep -q UNEXPECTED "$W/err"; then cat "$W/err"; echo "FAIL: a dialog or alert came up"; exit 1; fi
 if diff "$T/SCRIPTS.EXP" "$W/out"; then echo "scripts: passed"; else echo "FAIL: scripts"; exit 1; fi
+
+# long file names: C: takes them, D: is an 8.3 TOS drive
+mkdir -p "$W/root/C/LONG/Old Photos" "$W/root/D"
+printf 'first\n' > "$W/root/C/LONG/My first long file name.txt"
+printf 'short\n' > "$W/root/C/LONG/short.txt"
+printf '<p>\n' > "$W/root/C/LONG/page.html"
+printf 'jpg\n' > "$W/root/C/LONG/Old Photos/Beach 1987.jpg"
+printf '#!/bin/sh\nfor a in "$@"; do printf "[%%s] " "$a"; done; echo\n' > "$W/root/C/BIN/ARGS.TTP"
+chmod +x "$W/root/C/BIN/ARGS.TTP"
+kill $SH 2>/dev/null; wait $SH 2>/dev/null   # the scripts' ST-Opus: the port must be STOPUS.1
+STOPUS_SHORT=D; export STOPUS_SHORT
+: > "$W/name"
+"$H" 'C:\\' 'C:\\' > "$W/name" 2> "$W/err" & SH=$!
+n=0; while [ ! -s "$W/name" ] && [ $n -lt 50 ]; do sleep 0.1; n=$((n+1)); done
+"$B/rx" "$T/LONG.REX" > "$W/out" 2>&1 < /dev/null
+ls "$W/root/D" >> "$W/out"
+if grep -q UNEXPECTED "$W/err"; then cat "$W/err"; echo "FAIL: a dialog or alert came up"; exit 1; fi
+if diff "$T/LONG.EXP" "$W/out"; then echo "long names: passed"; else echo "FAIL: long names"; exit 1; fi

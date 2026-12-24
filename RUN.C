@@ -265,9 +265,15 @@ static char *make_tail(const char *prog, char *tail)
     int len = join_args(1, line, sizeof(line));
     char *env, *e;
     long need = 16;
-    int k;
+    int k, spaces = 0;
 
-    if (len >= 0 && len <= 124) {
+    /* A name with a space can't be told from two names on a plain command
+     * line, so then (and for long lines) the arguments go in ARGV, which
+     * MiNTLib programs read for main(argc, argv). */
+    for (k = 1; k < argc_; k++)
+        if (strchr(argv_[k], ' '))
+            spaces = 1;
+    if (len >= 0 && len <= 124 && !spaces) {
         tail[0] = len;
         strcpy(tail + 1, line);
         return NULL;
@@ -287,8 +293,11 @@ static char *make_tail(const char *prog, char *tail)
     strcpy(e, prog); e += strlen(prog) + 1;
     for (k = 1; k < argc_; k++) { strcpy(e, argv_[k]); e += strlen(e) + 1; }
     *e = 0;
-    tail[0] = 127;
-    tail[1] = 0;
+    tail[0] = 127;                      /* "look in ARGV"; the quoted line */
+    if (len < 0) len = 0;               /* too, cut, for older programs   */
+    if (len > 125) len = 125;
+    memcpy(tail + 1, line, len);
+    tail[1 + len] = 0;
     return env;
 }
 

@@ -34,6 +34,19 @@ void fix_path(char *p)
     if (n < PATHLEN - 1 && p[n - 1] != '\\') { p[n] = '\\'; p[n + 1] = 0; }
 }
 
+/* an extension (from strrchr(name, '.')) compared without regard to case */
+int ext_is(const char *x, const char *want)
+{
+    if (!x)
+        return 0;
+    while (*x && toupper((unsigned char)*x) == toupper((unsigned char)*want))
+    {
+        x++;
+        want++;
+    }
+    return !*x && !*want;
+}
+
 void fmt_kb(long kb, char *out)
 {
     if (kb < 10000L) sprintf(out, "%ldK", kb);
@@ -94,17 +107,215 @@ static void hist_push(int i)
 void lister_init(int i, const char *path)
 {
     LISTER *l = &lst[i];
+    char t[PATHLEN + 8];
     memset(l, 0, sizeof(*l));
-    strncpy(l->path, path, PATHLEN - 2);
-    fix_path(l->path);
+    strncpy(t, path, PATHLEN - 2);
+    t[PATHLEN - 2] = 0;
+    fix_path(t);
+    if (strlen(t) > DIRMAX)
+        strcpy(t, homedir);
+    strcpy(l->path, t);
     hist_push(i);
+}
+
+/* names compare without regard to case; exact case only breaks ties */
+int name_cmp(const char *a, const char *b)
+{
+    const char *p = a, *q = b;
+    while (*p && toupper((unsigned char)*p) == toupper((unsigned char)*q))
+    {
+        p++;
+        q++;
+    }
+    if (toupper((unsigned char)*p) != toupper((unsigned char)*q))
+        return toupper((unsigned char)*p) - toupper((unsigned char)*q);
+    return strcmp(a, b);
+}
+
+static int cmp_name(const void *a, const void *b)
+{
+    return name_cmp(((const ENTRY *)a)->name, ((const ENTRY *)b)->name);
 }
 
 static int cmp_entry(const void *a, const void *b)
 {
     const ENTRY *x = a, *y = b;
     if (ISDIR(x) != ISDIR(y)) return ISDIR(x) ? -1 : 1;
-    return strcmp(x->name, y->name);
+    return name_cmp(x->name, y->name);
+}
+
+/* ------------------------------------------------------------ long names */
+/*
+ * The longest name a drive takes: Dpathconf(path, 3).  12 or less, or an
+ * error (plain TOS has no Dpathconf), means 8.3 names there.
+ */
+long name_max(const char *dir)
+{
+    long m = Dpathconf(dir, 3);
+    if (m <= 0 || m > NAMELEN - 1)
+        m = m <= 0 ? 12 : NAMELEN - 1;
+    return m;
+}
+
+static int good_83(const char *n)
+{
+    const char *dot = strchr(n, '.');
+    int base = dot ? (int)(dot - n) : (int)strlen(n);
+    if (base < 1 || base > 8)
+        return 0;
+    if (dot && (strchr(dot + 1, '.') || strlen(dot + 1) < 1 || strlen(dot + 1) > 3))
+        return 0;
+    for (; *n; n++)
+        if (*n == ' ' || *n == '*' || *n == '?' || *n == '+' || *n == ',' || *n == ';' ||
+            *n == '=' || *n == '[' || *n == ']' || *n == '|' || *n == '"' || *n == '<' || *n == '>')
+            return 0;
+    return 1;
+}
+
+/* 1 if the folder dir (ending in \) can hold a file called name; else 0
+ * and lasterr says why */
+int name_fits(const char *dir, const char *name)
+{
+    long m = name_max(dir);
+    if (strlen(dir) + strlen(name) + 2 >= PATHLEN)
+    {
+        set_err("The path to %.40s is too long", name);
+        return 0;
+    }
+    if (m <= 12)
+    {
+        if (!good_83(name))
+        {
+            set_err("%c: takes only 8.3 names, not %.40s", dir[0], name);
+            return 0;
+        }
+        return 1;
+    }
+    if ((long)strlen(name) > m)
+    {
+        set_err("%c: takes names of up to %ld characters", dir[0], m);
+        return 0;
+    }
+    return 1;
+}
+
+/*
+ * The kernel's XATTR, as Fxattr() fills it in (MiNTLib keeps its own
+ * struct xattr private).
+ */
+typedef struct
+{
+    unsigned short mode;
+    long index;
+    unsigned short dev;
+    short rdev;
+    unsigned short nlink, uid, gid;
+    long size, blksize, nblocks;
+    unsigned short mtime, mdate, atime, adate, ctime, cdate;
+    short attr;
+    short res1;
+    long res2[2];
+} KXATTR;
+
+#define K_IFMT  0170000
+#define K_IFDIR 0040000
+
+static int add_entry(ENTRY **pv, int *pn, int *cap, const char *name, int attr,
+                     long size, unsigned short date, unsigned short time)
+{
+    ENTRY *e;
+    if (*pn >= *cap)
+    {
+        ENTRY *nv = realloc(*pv, (*cap + 64) * sizeof(ENTRY));
+        if (!nv)
+            return 0;
+        *pv = nv;
+        *cap += 64;
+    }
+    e = &(*pv)[(*pn)++];
+    strcpy(e->name, name);
+    e->attr = (unsigned char)attr;
+    e->size = (attr & FA_DIR) ? -1 : size;
+    e->date = date;
+    e->time = time;
+    e->sel = 0;
+    return 1;
+}
+
+/*
+ * Everything in the folder dir (ending in \) except "." and "..", hidden
+ * ones included: long names with Dopendir()/Dreaddir() where the system
+ * has them, else 8.3 names with Fsfirst()/Fsnext() (plain TOS: EINVFN).
+ * Names that don't fit ENTRY, or would make a path too long, are left out.
+ * Returns 0, or a GEMDOS error if the folder can't be read.
+ */
+int dir_list(const char *dir, ENTRY **pv, int *pn)
+{
+    char path[PATHLEN], full[PATHLEN];
+    char buf[4 + 256];
+    int cap = 0, dl = (int)strlen(dir);
+    long h, r;
+
+    *pv = NULL;
+    *pn = 0;
+    strcpy(path, dir);
+    if (dl > 3 && path[dl - 1] == '\\')
+        path[dl - 1] = 0;               /* C:\FOO, but C:\ */
+
+    h = Dopendir(path, 0);
+    if (h == -32)                       /* EINVFN: no long names here */
+    {
+        _DTA dta, *old = Fgetdta();
+        char spec[PATHLEN + 4];
+        sprintf(spec, "%s*.*", dir);
+        Fsetdta(&dta);
+        r = Fsfirst(spec, FA_DIR | FA_HIDDEN | FA_SYSTEM);
+        if (r != 0 && r != -33 && r != -49)
+        {
+            Fsetdta(old);
+            return (int)r;
+        }
+        while (r == 0)
+        {
+            const char *n = dta.dta_name;
+            if (strcmp(n, ".") && strcmp(n, "..") && !(dta.dta_attribute & FA_LABEL) &&
+                dl + strlen(n) + 2 < PATHLEN)
+                if (!add_entry(pv, pn, &cap, n, dta.dta_attribute, dta.dta_size,
+                               dta.dta_date, dta.dta_time))
+                    break;
+            r = Fsnext();
+        }
+        Fsetdta(old);
+        return 0;
+    }
+    if (h < 0)
+        return (int)h;
+
+    while ((r = Dreaddir((short)sizeof(buf), h, buf)) == 0)
+    {
+        const char *n = buf + 4;        /* mode 0: the index, then the name */
+        KXATTR xa;
+        int attr;
+        if (!strcmp(n, ".") || !strcmp(n, ".."))
+            continue;
+        if (strlen(n) >= NAMELEN || dl + strlen(n) + 2 >= PATHLEN)
+            continue;
+        sprintf(full, "%s%s", dir, n);
+        memset(&xa, 0, sizeof(xa));
+        if (Fxattr(0, full, &xa) < 0)
+            continue;
+        attr = xa.attr & (FA_RDONLY | FA_HIDDEN | FA_SYSTEM | FA_CHANGED);
+        if ((xa.mode & K_IFMT) == K_IFDIR)
+            attr |= FA_DIR;
+        if (n[0] == '.')
+            attr |= FA_HIDDEN;          /* Unix-style hidden files */
+        if (!add_entry(pv, pn, &cap, n, attr, xa.size, xa.mdate, xa.mtime))
+            break;
+    }
+    Dclosedir(h);
+    if (*pn > 1)
+        qsort(*pv, *pn, sizeof(ENTRY), cmp_name);
+    return 0;
 }
 
 static ENTRY *new_entry(LISTER *l)
@@ -125,47 +336,43 @@ int read_dir(int i)
     _DTA dta, *old = Fgetdta();
     _DISKINFO di;
     char spec[PATHLEN + 8];
-    int drive = l->path[0] - 'A', attr;
-    long r;
+    int drive = l->path[0] - 'A';
+    ENTRY *all;
+    int n, k;
 
     l->n = 0;
     l->ok = 0;
     l->label[0] = 0;
     l->freek = 0;
+    l->namew = 0;
     if (drive < 0 || drive > 31 || !(Drvmap() & (1L << drive)))
         return 0;
 
-    Fsetdta(&dta);
     /* volume label */
+    Fsetdta(&dta);
     sprintf(spec, "%c:\\*.*", l->path[0]);
     if (Fsfirst(spec, FA_LABEL) == 0 && (dta.dta_attribute & FA_LABEL))
         strncpy(l->label, dta.dta_name, NAMELEN - 1);
-
-    sprintf(spec, "%s*.*", l->path);
-    attr = FA_DIR | (prefs.hidden ? (FA_HIDDEN | FA_SYSTEM) : 0);
-    r = Fsfirst(spec, attr);
-    if (r == 0 || r == -33 || r == -49) {
-        l->ok = 1;
-        while (r == 0) {
-            ENTRY *e;
-            const char *n = dta.dta_name;
-            int a = dta.dta_attribute;
-            if (!strcmp(n, ".") || !strcmp(n, "..") || (a & FA_LABEL)) goto next;
-            if (!prefs.hidden && (a & (FA_HIDDEN | FA_SYSTEM))) goto next;
-            if (!(a & FA_DIR) && prefs.filteron && prefs.filter[0] && !wildmatch(prefs.filter, n)) goto next;
-            if (!(e = new_entry(l))) break;
-            strncpy(e->name, n, NAMELEN - 1);
-            e->name[NAMELEN - 1] = 0;
-            e->attr = a;
-            e->size = (a & FA_DIR) ? -1 : dta.dta_size;
-            e->date = dta.dta_date;
-            e->time = dta.dta_time;
-            e->sel = 0;
-        next:
-            r = Fsnext();
-        }
-    }
     Fsetdta(old);
+
+    if (dir_list(l->path, &all, &n) == 0)
+    {
+        l->ok = 1;
+        for (k = 0; k < n; k++)
+        {
+            ENTRY *a = &all[k], *e;
+            if (!prefs.hidden && (a->attr & (FA_HIDDEN | FA_SYSTEM)))
+                continue;
+            if (!ISDIR(a) && prefs.filteron && prefs.filter[0] && !wildmatch(prefs.filter, a->name))
+                continue;
+            if (!(e = new_entry(l)))
+                break;
+            *e = *a;
+            if ((int)strlen(e->name) > l->namew)
+                l->namew = (int)strlen(e->name);
+        }
+        free(all);
+    }
 
     if (l->n > 1) qsort(l->ent, l->n, sizeof(ENTRY), cmp_entry);
 
@@ -182,10 +389,17 @@ void go_path(int i, const char *path, int addhist)
 {
     LISTER *l = &lst[i];
     char old[PATHLEN];
+    char t[PATHLEN + 8];
+    strncpy(t, path, PATHLEN - 2);
+    t[PATHLEN - 2] = 0;
+    fix_path(t);
+    if (strlen(t) > DIRMAX)
+    {
+        set_err("That path is too long (%d characters at most)", DIRMAX);
+        return;
+    }
     strcpy(old, l->path);
-    strncpy(l->path, path, PATHLEN - 2);
-    l->path[PATHLEN - 2] = 0;
-    fix_path(l->path);
+    strcpy(l->path, t);
     l->top = l->hoff = 0;
     busy(1);
     if (!read_dir(i) && strcmp(old, l->path)) {
@@ -313,10 +527,16 @@ void scroll_to(int i, int top)
     }
 }
 
+/* the name column: the window's width, or wider for a long name (then
+ * the lister scrolls sideways) */
 static int name_width(int i)
 {
     int w = L.cols[i] - 11;
-    return w < 12 ? 12 : w;
+    if (w < 12)
+        w = 12;
+    if (lst[i].namew + 1 > w)
+        w = lst[i].namew + 1;
+    return w;
 }
 
 int line_len(int i)
@@ -373,8 +593,8 @@ static int is_program(const char *name)
 {
     const char *x = strrchr(name, '.');
     if (!x) return 0;
-    return !strcmp(x, ".PRG") || !strcmp(x, ".APP") || !strcmp(x, ".TOS") ||
-           !strcmp(x, ".TTP") || !strcmp(x, ".GTP") || !strcmp(x, ".ACX");
+    return ext_is(x, ".PRG") || ext_is(x, ".APP") || ext_is(x, ".TOS") ||
+           ext_is(x, ".TTP") || ext_is(x, ".GTP") || ext_is(x, ".ACX");
 }
 
 void click_list(int i, int mx, int my, int mb, int clicks)

@@ -1,0 +1,40 @@
+PATH LEFT C:\LONG                            0 [C:\LONG\]
+PATH RIGHT D:\                               0 [D:\]
+SOURCE LEFT                                  0 [LEFT]
+FILES                                        0 [My first long file name.txt|page.html|short.txt]
+DIRS                                         0 [Old Photos\]
+FILES *.html                                 0 [page.html]
+INFO My first long file name.txt             0
+  -> 6 FILE
+-- to the 8.3 drive
+SELECT My first long file name.txt           0 [1]
+COPY                                         10
+ERROR                                        0 [D: takes only 8.3 names, not My first long file name.txt]
+SELECT short.txt                             0 [1]
+COPY                                         0 [1]
+FILES RIGHT                                  0 [short.txt]
+SELECT Old Photos                            0 [1]
+COPY                                         10
+ERROR                                        0 [D: takes only 8.3 names, not Old Photos]
+-- making long names
+MAKEDIR A long folder name                   0 [A long folder name]
+RENAME "My first long file name.txt" "My fir 0
+CLONE page.html "page copy.html"             0
+FILES                                        0 [My first long file name, changed.txt|page copy.html|page.html|short.txt]
+SOURCE RIGHT                                 0 [RIGHT]
+MAKEDIR A long folder name                   10
+ERROR                                        0 [D: takes only 8.3 names, not A long folder name]
+MAKEDIR NEWDIR                               0 [NEWDIR]
+RENAME short.txt "a long name.txt"           10
+ERROR                                        0 [D: takes only 8.3 names, not a long name.txt]
+SOURCE LEFT                                  0 [LEFT]
+-- long names to programs
+SELECT My first long file name, changed.txt  0 [1]
+EXECUTE C:\BIN\ARGS.TTP {f}                  0 [[C:/LONG/My first long file name, changed.txt] ]
+SELECT page.html                             0 [1]
+SELECT page copy.html                        0 [1]
+EXECUTE C:\BIN\ARGS.TTP {O}                  0 [[page copy.html] [page.html] ]
+HUNT *.txt                                   0 [C:\LONG\My first long file name, changed.txt|C:\LONG\short.txt]
+QUIT                                         0
+NEWDIR
+short.txt

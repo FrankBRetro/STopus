@@ -25,7 +25,8 @@
 
 /* ---------------------------------------------------------------- sizes */
 #define PATHLEN   256
-#define NAMELEN   34          /* 8.3 under TOS, longer names allowed by MiNT */
+#define NAMELEN   128         /* 8.3 under TOS; long names (up to 127) under MiNT */
+#define DIRMAX    (PATHLEN - NAMELEN - 2)   /* a lister's folder: then folder + name always fits */
 #define LABLEN    16
 #define CMDLEN    128
 #define BROWS     6           /* button bank rows    */
@@ -87,6 +88,7 @@ typedef struct {
     ENTRY *ent;
     int n, cap;
     int top, hoff;
+    int namew;                /* longest name shown: the name column's width */
     long freek;
     int ok;                   /* directory read without error */
     char hist[HISTMAX][PATHLEN];
@@ -215,6 +217,11 @@ void hscroll_to(int i, int h);
 int  line_len(int i);
 void format_entry(int i, const ENTRY *e, char *out, int len);
 int  wildmatch(const char *pat, const char *s);
+int  name_cmp(const char *a, const char *b);
+int  ext_is(const char *x, const char *want);
+long name_max(const char *dir);
+int  name_fits(const char *dir, const char *name);
+int  dir_list(const char *dir, ENTRY **pv, int *pn);
 void add_recent(const char *path);
 void fix_path(char *p);
 void fmt_size(long bytes, char *out);

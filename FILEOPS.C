@@ -110,38 +110,31 @@ static int report(const char *what, const char *name, long err)
     return 0;
 }
 
-/* list of the entries in a directory (for recursion; avoids nested DTAs) */
+/* everything in a folder (ending in \\), hidden files and long names
+ * included: see dir_list() in LISTER.C */
 static ENTRY *read_names(const char *dir, int *count)
 {
-    _DTA dta, *old = Fgetdta();
-    char spec[PATHLEN + 8];
-    ENTRY *v = NULL;
-    int n = 0, cap = 0;
-    long r;
-
-    Fsetdta(&dta);
-    sprintf(spec, "%s*.*", dir);
-    r = Fsfirst(spec, FA_DIR | FA_HIDDEN | FA_SYSTEM);
-    while (r == 0) {
-        if (strcmp(dta.dta_name, ".") && strcmp(dta.dta_name, "..") && !(dta.dta_attribute & FA_LABEL)) {
-            if (n >= cap) {
-                ENTRY *nv = realloc(v, (cap + 32) * sizeof(ENTRY));
-                if (!nv) break;
-                v = nv; cap += 32;
-            }
-            strncpy(v[n].name, dta.dta_name, NAMELEN - 1);
-            v[n].name[NAMELEN - 1] = 0;
-            v[n].attr = dta.dta_attribute;
-            v[n].size = dta.dta_size;
-            v[n].date = dta.dta_date;
-            v[n].time = dta.dta_time;
-            n++;
-        }
-        r = Fsnext();
+    ENTRY *v;
+    if (dir_list(dir, &v, count) != 0)
+    {
+        *count = 0;
+        return NULL;
     }
-    Fsetdta(old);
-    *count = n;
     return v;
+}
+
+/* a name that can't be made there (8.3 drive, path too long): lasterr
+ * already says why */
+static void refuse(const char *name)
+{
+    char a[200];
+    fop_bad++;
+    if (script_mode)
+        return;
+    sprintf(a, "[3][%.30s|%.30s|%.30s][Skip|Abort]", name,
+            lasterr, strlen(lasterr) > 30 ? lasterr + 30 : "");
+    if (form_alert(1, a) == 2)
+        aborted = 1;
 }
 
 /* ------------------------------------------------------------ copy / move / delete */
@@ -197,8 +190,14 @@ static long copy_tree(const char *from, const char *to)
     r = Dcreate(to);
     if (r < 0 && !exists(to)) return r;
     sprintf(f, "%s\\", from);
+    sprintf(t, "%s\\", to);
     v = read_names(f, &n);
     for (k = 0; k < n && !aborted; k++) {
+        if (!name_fits(t, v[k].name))           /* long name, 8.3 drive */
+        {
+            refuse(v[k].name);
+            continue;
+        }
         sprintf(f, "%s\\%s", from, v[k].name);
         sprintf(t, "%s\\%s", to, v[k].name);
         set_msg("Copying %s", f);
@@ -251,6 +250,12 @@ void fop_copy(int move, int ask)
             busy(0);
             if (!dlg_prompt(move ? "Move as" : "Copy as", e->name, nm, NAMELEN - 2)) { aborted = 1; break; }
             busy(1);
+        }
+        if (!name_fits(lst[d].path, nm))
+        {
+            refuse(nm);
+            e->sel = 0;
+            continue;
         }
         entry_path(s, v[k], from);
         sprintf(to, "%s%s", lst[d].path, nm);
@@ -322,7 +327,13 @@ void fop_makedir(void)
 {
     char nm[NAMELEN] = "", p[PATHLEN];
     long r;
-    if (!dlg_prompt("Make directory", "Name of the new directory:", nm, 12)) return;
+    if (!dlg_prompt("Make directory", "Name of the new directory:", nm, (int)name_max(lst[src].path)))
+        return;
+    if (!name_fits(lst[src].path, nm))
+    {
+        refuse(nm);
+        return;
+    }
     sprintf(p, "%s%s", lst[src].path, nm);
     if ((r = Dcreate(p)) < 0) { set_err("Can't create %s: %s", nm, errstr(r)); return; }
     rescan(src);
@@ -337,7 +348,7 @@ static int bad_name(const char *nm)
         set_err("Not a valid name: %s", nm ? nm : "");
         return 1;
     }
-    return 0;
+    return !name_fits(lst[src].path, nm);       /* 8.3 drive, path length */
 }
 
 static void rescan_both(void)
@@ -398,6 +409,11 @@ void fop_rename(void)
         ENTRY *e = &lst[s].ent[v[k]];
         strcpy(nm, e->name);
         if (!dlg_prompt("Rename", e->name, nm, NAMELEN - 2)) break;
+        if (strcmp(nm, e->name) && !name_fits(lst[s].path, nm))
+        {
+            refuse(nm);
+            continue;
+        }
         entry_path(s, v[k], from);
         sprintf(to, "%s%s", lst[s].path, nm);
         if (strcmp(from, to) && (r = Frename(0, from, to)) < 0)
@@ -421,6 +437,11 @@ void fop_clone(void)
         ENTRY *e = &lst[s].ent[v[k]];
         strcpy(nm, e->name);
         if (!dlg_prompt("Clone as", e->name, nm, NAMELEN - 2)) break;
+        if (!name_fits(lst[s].path, nm))
+        {
+            refuse(nm);
+            continue;
+        }
         entry_path(s, v[k], from);
         sprintf(to, "%s%s", lst[s].path, nm);
         busy(1);
@@ -754,7 +775,7 @@ void fop_print(void)
 void fop_printdir(void)
 {
     LISTER *l = &lst[src];
-    char buf[160];
+    char buf[PATHLEN + 64];
     int k;
     tw_open("Directory listing", TW_OUT);
     if (prefs.clearwin) tw_clear(TW_OUT);

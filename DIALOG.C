@@ -155,8 +155,7 @@ static void trim(char *s)
 int dlg_prompt(const char *title, const char *label, char *buf, int maxlen)
 {
     static char edit[TLEN], t1[80], t2[80];
-    int W = dlg_cols(), flen = maxlen, root, ok, r;
-    if (W > 64) W = 64;
+    int W = dlg_cols(), flen = maxlen, root, ok, r;    /* up to 78 wide: long names */
     if (flen > W - 4) flen = W - 4;
     if (flen < 1) flen = 1;
     strncpy(t1, title, 60); t1[60] = 0;
