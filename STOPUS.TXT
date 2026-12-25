@@ -208,6 +208,10 @@ MULTITASKING
   takes long file names and quits cleanly when asked (AP_TERM): on a
   shutdown or resolution change it offers to save a changed
   configuration, then quits.
+* After a command changes files, ST-Opus sends the desktop SH_WDRAW
+  for each drive it touched, so desktop windows on that drive redraw.
+* The text windows have an iconify gadget whenever the AES offers one
+  (asked with appl_getinfo, so MultiTOS, MagiC and SpriNT's AES too).
 * All drawing uses the AES rectangle list inside wind_update(), menus,
   dialogs and windows are standard GEM, and AP_TERM, iconify (WM_ICONIFY,
   WM_ALLICONIFY), WM_BOTTOMED, WM_ONTOP / WM_UNTOPPED are handled.

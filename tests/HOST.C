@@ -75,6 +75,8 @@ int  esc_pressed(void) { return 0; }
 void toggle_edit(void) {}
 void request_quit(void) { quitting = 1; }
 void iconify(void) { iconified = 1; }
+int aes_can_iconify(void) { return 0; }
+void desk_changed(const char *path) { (void)path; }
 void uniconify(void) { iconified = 0; }
 void pal_check(void) {}
 void calc_layout(void) {}

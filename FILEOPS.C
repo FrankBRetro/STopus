@@ -46,10 +46,13 @@ static const char *errstr(long e)
     }
 }
 
+/* Re-reads a lister after a command changed its folder, and tells the
+ * desktop that the drive changed. */
 static void rescan(int i)
 {
     read_dir(i);
     inval_lister(i);
+    desk_changed(lst[i].path);
 }
 
 static int stricmp_(const char *a, const char *b)
@@ -906,7 +909,7 @@ void do_internal(const char *cmd, int rmb)
     else if (IS("Print"))      fop_print();
     else if (IS("PrintDir"))   fop_printdir();
     else if (IS("Reselect"))   reselect(src);
-    else if (IS("Rescan"))     { rescan(src); sel_summary(); }
+    else if (IS("Rescan"))     { read_dir(src); inval_lister(src); sel_summary(); }
     else if (IS("SrcToDst"))   go_path(DST, lst[src].path, 1);
     else if (IS("Help"))       { helpmode = 1; editmode = 0; sel_summary(); }
     else if (IS("Configure"))  toggle_edit();

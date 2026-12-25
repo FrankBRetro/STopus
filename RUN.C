@@ -380,8 +380,8 @@ static int free_slot(void)
 
 static void finish_func(unsigned char flags)
 {
-    if (flags & F_RESCANS) { read_dir(src); inval_lister(src); }
-    if (flags & F_RESCAND) { read_dir(DST); inval_lister(DST); }
+    if (flags & F_RESCANS) { read_dir(src); inval_lister(src); desk_changed(lst[src].path); }
+    if (flags & F_RESCAND) { read_dir(DST); inval_lister(DST); desk_changed(lst[DST].path); }
 }
 
 /*

@@ -168,6 +168,8 @@ int  esc_pressed(void);
 void busy(int on);
 void toggle_edit(void);
 void iconify(void);
+int  aes_can_iconify(void);
+void desk_changed(const char *path);
 void uniconify(void);
 void request_quit(void);
 

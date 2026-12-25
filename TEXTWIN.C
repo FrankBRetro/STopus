@@ -94,7 +94,7 @@ int tw_open(const char *title, int t)
                LFARROW | RTARROW | HSLIDE;
     GRECT r;
 
-    if (_AESversion >= 0x0410) kind |= SMALLER;
+    if (aes_can_iconify()) kind |= SMALLER;
     if (title) tw_settitle(t, title);
     if (w->handle >= 0) {
         wind_set(w->handle, WF_TOP, 0, 0, 0, 0);

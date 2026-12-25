@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: MIT  (see LICENSE.TXT)
  */
 #include "STOPUS.H"
+#include <ctype.h>
 #include <stdarg.h>
 #include <time.h>
 
@@ -297,9 +298,57 @@ static void get_work(void)
     wind_get(mainwin, WF_WORKXYWH, &work.g_x, &work.g_y, &work.g_w, &work.g_h);
 }
 
+/* ------------------------------------------------------------ telling the desktop */
+static unsigned long desk_drives;        /* drives changed since the last flush */
+
+/* A file command changed something in this folder: remember its drive. */
+void desk_changed(const char *path)
+{
+    int c = toupper((unsigned char)path[0]);
+    if (c >= 'A' && c <= 'Z' && path[1] == ':') desk_drives |= 1UL << (c - 'A');
+}
+
+/* The desktop's application id, or -1: the shell from appl_search() if the
+ * AES has it, else application 0 on a multitasking AES.  Never ourselves. */
+static short desk_apid(void)
+{
+    short o1 = 0, o2 = 0, o3 = 0, o4 = 0, type, id;
+    char name[10];
+    if (_AESversion < 0x0400 && appl_find("?AGI") < 0) return -1;     /* plain TOS */
+    if (appl_getinfo(4, &o1, &o2, &o3, &o4) && o3)
+    {
+        short mode = APP_FIRST;
+        while (appl_search(mode, name, &type, &id))
+        {
+            if ((type & APP_SHELL) && id != gl_apid) return id;
+            mode = APP_NEXT;
+        }
+        return -1;
+    }
+    return gl_apid ? 0 : -1;
+}
+
+/* Sends SH_WDRAW for each changed drive (word 3: 0 is A:), so the desktop
+ * redraws its windows on them.  Called once per pass of the event loop. */
+static void desk_flush(void)
+{
+    short m[8], id;
+    int d;
+    if (!desk_drives) return;
+    id = desk_apid();
+    for (d = 0; d < 26 && id >= 0; d++)
+        if (desk_drives & (1UL << d))
+        {
+            m[0] = SH_WDRAW; m[1] = gl_apid; m[2] = 0; m[3] = d;
+            m[4] = m[5] = m[6] = m[7] = 0;
+            appl_write(id, 16, m);
+        }
+    desk_drives = 0;
+}
+
 /* Does the AES iconify windows itself? (AES 4.1, or appl_getinfo says so:
  * WF_ICONIFY in the wind_set modes and an iconifier gadget.) */
-static int aes_can_iconify(void)
+int aes_can_iconify(void)
 {
     short o1 = 0, o2 = 0, o3 = 0, o4 = 0;
     if (_AESversion >= 0x0410) return 1;
@@ -713,6 +762,7 @@ int main(void)
         if (ev & MU_KEYBD)  handle_key(key, ks);
         if (ev & MU_TIMER) { jobs_poll(); tick(); }
         port_idle();
+        desk_flush();
         tw_refresh_all();
     }
 
